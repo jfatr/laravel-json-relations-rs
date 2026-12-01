@@ -7,10 +7,9 @@ use std::fmt;
 use laravel::db::{Builder, Condition, IntoCondition};
 use laravel::model::{Column, Model, ModelKey};
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 
 use crate::path::KeyPath;
-use crate::{CHUNK, JsonRelationError, framework, nothing};
+use crate::{CHUNK, JsonRelationError, framework};
 
 /// A relation whose parent holds the related key inside a JSON column, as PHP's `belongsTo`
 /// with a foreign key such as `options->user_id`.
@@ -21,7 +20,7 @@ use crate::{CHUNK, JsonRelationError, framework, nothing};
 /// ```no_run
 /// # async fn example() -> laravel::Result<()> {
 /// use laravel::db::Json;
-/// use laravel::model::{model, update};
+/// use laravel::model::model;
 /// use laravel_json_relations::BelongsToJsonKey;
 ///
 /// #[model]
@@ -40,10 +39,9 @@ use crate::{CHUNK, JsonRelationError, framework, nothing};
 ///         BelongsToJsonKey::new(Post::options, "author_id", User::id);
 /// }
 ///
-/// let mut post = Post::query().find_or_fail(1).await?;
-/// let author = Post::AUTHOR.get(&post).await?;
-/// let options = Post::AUTHOR.associate(&post, &User::query().find_or_fail(2).await?)?;
-/// update!(post { options }).await?;
+/// let posts = Post::query().get().await?;
+/// let authors = Post::AUTHOR.load(&posts).await?;
+/// let orphans = Post::query().filter(!Post::AUTHOR.exists().await?).get().await?;
 /// # Ok(()) }
 /// ```
 pub struct BelongsToJsonKey<P, T, N, K> {
@@ -125,7 +123,7 @@ impl<P, T, N, K> BelongsToJsonKey<P, T, N, K> {
 impl<P, T, N, K> BelongsToJsonKey<P, T, N, K>
 where
     P: Model,
-    T: Serialize + DeserializeOwned,
+    T: Serialize,
     N: Model,
     K: ModelKey,
 {
@@ -133,47 +131,13 @@ where
         KeyPath::parse(self.path)
     }
 
-    /// Returns the related key that `parent` holds, or `None` when the path is missing or null.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`JsonRelationError`] when the path is malformed, or the value there isn't a key.
-    pub fn key(&self, parent: &P) -> laravel::Result<Option<K>> {
-        Ok(self.path()?.key(self.foreign, parent)?)
-    }
-
-    /// Returns the query of `parent`'s related model, as `$post->author()`. Without a key, it
-    /// matches no row.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`key`](Self::key).
-    pub fn query(&self, parent: &P) -> laravel::Result<Builder<N>> {
-        let condition = match self.key(parent)? {
-            Some(key) => self.owner.expr().eq(key),
-            None => nothing(),
-        };
-        Ok(framework::query::<N>().filter(condition))
-    }
-
-    /// Loads `parent`'s related model, as `$post->author`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`key`](Self::key), and the query's errors.
-    pub async fn get(&self, parent: &P) -> laravel::Result<Option<N>> {
-        match self.key(parent)? {
-            Some(_) => self.query(parent)?.first().await,
-            None => Ok(None),
-        }
-    }
-
     /// Loads the related model of every parent with as few queries as possible, as
     /// `Post::with('author')`, in the parents' order.
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`key`](Self::key), and the query's errors.
+    /// Returns a [`JsonRelationError`] when the path is malformed or a parent's value there isn't
+    /// a key, and the query's errors.
     pub async fn load(&self, parents: &[P]) -> laravel::Result<Vec<Option<N>>> {
         self.load_with(parents, |query| query).await
     }
@@ -244,29 +208,6 @@ where
         // negation matches that parent, as `whereDoesntHave` does.
         Ok(key.clone().is_not_null() & key.is_in(keys))
     }
-
-    /// Returns `parent`'s column with its key set to `related`'s, as
-    /// `$post->author()->associate($user)`. Missing objects on the path are created.
-    ///
-    /// Save the returned value with `update!`; the relation doesn't write to the database.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`JsonRelationError`] when the path is malformed or goes through a value that
-    /// isn't an object.
-    pub fn associate(&self, parent: &P, related: &N) -> laravel::Result<T> {
-        let key = framework::value(self.owner, related);
-        Ok(self.path()?.write(self.foreign, parent, Some(key))?)
-    }
-
-    /// Returns `parent`'s column with its key set to null, as `$post->author()->dissociate()`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`associate`](Self::associate).
-    pub fn dissociate(&self, parent: &P) -> laravel::Result<T> {
-        Ok(self.path()?.write::<P, T, K>(self.foreign, parent, None)?)
-    }
 }
 
 impl<P, K, N, T> HasManyJsonKey<P, K, N, T> {
@@ -289,29 +230,10 @@ where
     P: Model,
     K: ModelKey,
     N: Model,
-    T: Serialize + DeserializeOwned,
+    T: Serialize,
 {
     fn path(&self) -> Result<KeyPath, JsonRelationError> {
         KeyPath::parse(self.path)
-    }
-
-    /// Returns the query of `parent`'s related models, as `$user->posts()`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`JsonRelationError::InvalidPath`] when the path is malformed.
-    pub fn query(&self, parent: &P) -> laravel::Result<Builder<N>> {
-        let key = framework::value(self.local, parent).clone();
-        Ok(framework::query::<N>().filter(self.path()?.expr(self.foreign).eq(key)))
-    }
-
-    /// Loads `parent`'s related models, as `$user->posts`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`query`](Self::query), and the query's errors.
-    pub async fn get(&self, parent: &P) -> laravel::Result<Vec<N>> {
-        self.query(parent)?.get().await
     }
 
     /// Loads the related models of every parent with as few queries as possible, as
@@ -320,7 +242,7 @@ where
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`query`](Self::query), the query's errors, and a
+    /// Returns [`JsonRelationError::InvalidPath`] when the path is malformed, the query's errors, and a
     /// [`JsonRelationError`] when a related row's value at the path isn't a key.
     pub async fn load(&self, parents: &[P]) -> laravel::Result<Vec<Vec<N>>> {
         self.load_with(parents, |query| query).await

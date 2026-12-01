@@ -6,7 +6,6 @@ use std::fmt;
 use laravel::db::{Builder, Condition, IntoCondition, any};
 use laravel::model::{Column, Model, ModelKey};
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 
 use crate::path::ArrayPath;
 use crate::{CHUNK, JsonRelationError, framework};
@@ -42,8 +41,9 @@ use crate::{CHUNK, JsonRelationError, framework};
 ///         HasManyJson::new(Role::id, User::options, "role_ids");
 /// }
 ///
-/// let role = Role::query().find_or_fail(1).await?;
-/// let users = Role::USERS.query(&role)?.get().await?;
+/// let roles = Role::query().get().await?;
+/// let users = Role::USERS.load(&roles).await?;
+/// let used = Role::query().filter(Role::USERS.exists().await?).get().await?;
 /// # Ok(()) }
 /// ```
 pub struct HasManyJson<P, K, N, T> {
@@ -91,7 +91,7 @@ where
     P: Model,
     K: ModelKey,
     N: Model,
-    T: Serialize + DeserializeOwned,
+    T: Serialize,
 {
     fn path(&self) -> Result<ArrayPath, JsonRelationError> {
         ArrayPath::parse(self.path)
@@ -102,26 +102,6 @@ where
         Ok(path.expr(self.foreign).json_contains(path.needle(key)?))
     }
 
-    /// Returns the query of `parent`'s related models, as `$role->users()`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`JsonRelationError::InvalidPath`] when the path is malformed.
-    pub fn query(&self, parent: &P) -> laravel::Result<Builder<N>> {
-        let path = self.path()?;
-        let key = framework::value(self.local, parent);
-        Ok(framework::query::<N>().filter(self.holds(&path, key)?))
-    }
-
-    /// Loads `parent`'s related models, as `$role->users`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`query`](Self::query), and the query's errors.
-    pub async fn get(&self, parent: &P) -> laravel::Result<Vec<N>> {
-        self.query(parent)?.get().await
-    }
-
     /// Loads the related models of every parent with as few queries as possible, as
     /// `Role::with('users')`. The result has one list per parent, in the parents' order, and each
     /// list follows the related query's order. A related row that holds several parents' keys is
@@ -129,7 +109,7 @@ where
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`query`](Self::query), the query's errors, and a
+    /// Returns [`JsonRelationError::InvalidPath`] when the path is malformed, the query's errors, and a
     /// [`JsonRelationError`] when a related row's column doesn't hold an array at the path.
     pub async fn load(&self, parents: &[P]) -> laravel::Result<Vec<Vec<N>>> {
         self.load_with(parents, |query| query).await

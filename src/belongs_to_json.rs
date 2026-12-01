@@ -4,10 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use laravel::db::{Builder, Condition, IntoCondition, any};
-use laravel::model::{Column, Model, ModelKey, SyncChanges};
+use laravel::model::{Column, Model, ModelKey};
 use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
 
 use crate::path::ArrayPath;
 use crate::{CHUNK, JsonRelationError, Pivoted, framework, nothing};
@@ -92,41 +90,12 @@ impl<P, T, N, K> BelongsToJson<P, T, N, K> {
 impl<P, T, N, K> BelongsToJson<P, T, N, K>
 where
     P: Model,
-    T: Serialize + DeserializeOwned,
+    T: Serialize,
     N: Model,
     K: ModelKey,
 {
     fn path(&self) -> Result<ArrayPath, JsonRelationError> {
         ArrayPath::parse(self.path)
-    }
-
-    /// Returns the related keys that `parent` holds, in the array's order, without repeats.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`JsonRelationError`] when the path is malformed, the column holds something
-    /// other than an array there, or an element isn't a key.
-    pub fn keys(&self, parent: &P) -> laravel::Result<Vec<K>> {
-        Ok(self.path()?.keys(self.local, parent)?)
-    }
-
-    /// Returns the query of `parent`'s related models, as `$user->roles()`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`keys`](Self::keys).
-    pub fn query(&self, parent: &P) -> laravel::Result<Builder<N>> {
-        Ok(framework::query::<N>().filter(self.owner.expr().is_in(self.keys(parent)?)))
-    }
-
-    /// Loads `parent`'s related models, as `$user->roles`, in the array's order.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`keys`](Self::keys), and the query's errors.
-    pub async fn get(&self, parent: &P) -> laravel::Result<Vec<N>> {
-        let mut related = self.load(std::slice::from_ref(parent)).await?;
-        Ok(related.pop().unwrap_or_default())
     }
 
     /// Loads the related models of every parent with as few queries as possible, as
@@ -135,7 +104,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`keys`](Self::keys), and the query's errors.
+    /// Returns a [`JsonRelationError`] when the path is malformed, a parent's column holds
+    /// something other than an array there, or an element isn't a key, and the query's errors.
     pub async fn load(&self, parents: &[P]) -> laravel::Result<Vec<Vec<N>>> {
         self.load_with(parents, |query| query).await
     }
@@ -254,203 +224,5 @@ where
             .map(|key| Ok(array.clone().json_contains(path.needle(key)?)))
             .collect::<Result<Vec<_>, JsonRelationError>>()?;
         Ok(any(checks))
-    }
-
-    /// Returns `parent`'s column with `keys` added to the array, as `$user->roles()->attach()`.
-    /// A key the array already holds stays once. An array of objects gets an object that holds
-    /// only the key.
-    ///
-    /// Save the returned value with `update!`; the relation doesn't write to the database.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`JsonRelationError`] when the path is malformed or the column holds something
-    /// other than an array there.
-    pub fn attach(
-        &self,
-        parent: &P,
-        keys: impl IntoIterator<Item = K>,
-    ) -> laravel::Result<(T, SyncChanges<K>)> {
-        self.attach_with(parent, keys.into_iter().map(|key| (key, Map::new())))
-    }
-
-    /// Returns `parent`'s column with each key and its pivot values added to an array of
-    /// objects, as `$user->roles()->attach([1 => ['active' => true]])`. An object that already
-    /// holds the key gets the pivot values merged into it, and its key is in `updated`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`attach`](Self::attach), and
-    /// [`JsonRelationError::InvalidPath`] when a pivot isn't empty and the array holds keys, not
-    /// objects.
-    pub fn attach_with(
-        &self,
-        parent: &P,
-        pivots: impl IntoIterator<Item = (K, Map<String, Value>)>,
-    ) -> laravel::Result<(T, SyncChanges<K>)> {
-        let path = self.path()?;
-        let mut changes = no_changes();
-        let value = path.edit::<P, T, K>(self.local, parent, |mut elements, element| {
-            for (key, values) in pivots {
-                if !values.is_empty() && !path.holds_objects() {
-                    return Err(JsonRelationError::InvalidPath {
-                        path: self.path.to_owned(),
-                        reason: "pivot values need an array of objects, such as `roles[]->role_id`",
-                    });
-                }
-                match elements
-                    .iter_mut()
-                    .find(|(existing, _)| existing.as_ref() == Some(&key))
-                {
-                    Some((_, Value::Object(object))) if !values.is_empty() => {
-                        object.extend(values);
-                        changes.updated.push(key);
-                    }
-                    Some(_) => {}
-                    None => {
-                        let mut new = element(&key)?;
-                        if let Value::Object(object) = &mut new {
-                            object.extend(values);
-                        }
-                        elements.push((Some(key.clone()), new));
-                        changes.attached.push(key);
-                    }
-                }
-            }
-            Ok(elements.into_iter().map(|(_, element)| element).collect())
-        })?;
-        Ok((value, changes))
-    }
-
-    /// Returns `parent`'s column without the elements that hold `keys`, as
-    /// `$user->roles()->detach([1, 2])`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`attach`](Self::attach).
-    pub fn detach(
-        &self,
-        parent: &P,
-        keys: impl IntoIterator<Item = K>,
-    ) -> laravel::Result<(T, SyncChanges<K>)> {
-        let keys: Vec<K> = keys.into_iter().collect();
-        self.retain(parent, |key| !keys.contains(key))
-    }
-
-    /// Returns `parent`'s column with an empty array, as `$user->roles()->detach()`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`attach`](Self::attach).
-    pub fn detach_all(&self, parent: &P) -> laravel::Result<(T, SyncChanges<K>)> {
-        self.retain(parent, |_| false)
-    }
-
-    fn retain(
-        &self,
-        parent: &P,
-        keep: impl Fn(&K) -> bool,
-    ) -> laravel::Result<(T, SyncChanges<K>)> {
-        let path = self.path()?;
-        let mut changes = no_changes();
-        let value = path.edit::<P, T, K>(self.local, parent, |elements, _| {
-            Ok(elements
-                .into_iter()
-                .filter(|(key, _)| match key {
-                    Some(key) if !keep(key) => {
-                        if !changes.detached.contains(key) {
-                            changes.detached.push(key.clone());
-                        }
-                        false
-                    }
-                    _ => true,
-                })
-                .map(|(_, element)| element)
-                .collect())
-        })?;
-        Ok((value, changes))
-    }
-
-    /// Returns `parent`'s column with an array of exactly `keys`, in their order, as
-    /// `$user->roles()->sync([1, 2])`. A key the array already held keeps its object and pivot
-    /// values.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`attach`](Self::attach).
-    pub fn sync(
-        &self,
-        parent: &P,
-        keys: impl IntoIterator<Item = K>,
-    ) -> laravel::Result<(T, SyncChanges<K>)> {
-        let path = self.path()?;
-        let mut changes = no_changes();
-        let value = path.edit::<P, T, K>(self.local, parent, |elements, element| {
-            let mut synced: Vec<(K, Value)> = Vec::new();
-            for key in keys {
-                if synced.iter().any(|(existing, _)| *existing == key) {
-                    continue;
-                }
-                let kept = elements
-                    .iter()
-                    .find(|(existing, _)| existing.as_ref() == Some(&key))
-                    .map(|(_, element)| element.clone());
-                let new = if let Some(element) = kept {
-                    element
-                } else {
-                    changes.attached.push(key.clone());
-                    element(&key)?
-                };
-                synced.push((key, new));
-            }
-            for key in elements.into_iter().filter_map(|(key, _)| key) {
-                if !synced.iter().any(|(kept, _)| *kept == key) && !changes.detached.contains(&key)
-                {
-                    changes.detached.push(key);
-                }
-            }
-            Ok(synced.into_iter().map(|(_, element)| element).collect())
-        })?;
-        Ok((value, changes))
-    }
-
-    /// Returns `parent`'s column with each of `keys` removed when the array holds it and added
-    /// when it doesn't, as `$user->roles()->toggle([1, 2])`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`attach`](Self::attach).
-    pub fn toggle(
-        &self,
-        parent: &P,
-        keys: impl IntoIterator<Item = K>,
-    ) -> laravel::Result<(T, SyncChanges<K>)> {
-        let path = self.path()?;
-        let mut changes = no_changes();
-        let value = path.edit::<P, T, K>(self.local, parent, |mut elements, element| {
-            for key in keys {
-                let held = elements
-                    .iter()
-                    .any(|(existing, _)| existing.as_ref() == Some(&key));
-                if held {
-                    elements.retain(|(existing, _)| existing.as_ref() != Some(&key));
-                    changes.detached.push(key);
-                } else {
-                    elements.push((Some(key.clone()), element(&key)?));
-                    changes.attached.push(key);
-                }
-            }
-            Ok(elements.into_iter().map(|(_, element)| element).collect())
-        })?;
-        Ok((value, changes))
-    }
-}
-
-/// Empty changes. `SyncChanges` derives `Default`, which needs `K: Default`.
-fn no_changes<K>() -> SyncChanges<K> {
-    SyncChanges {
-        attached: Vec::new(),
-        detached: Vec::new(),
-        updated: Vec::new(),
     }
 }

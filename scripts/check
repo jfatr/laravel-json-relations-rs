@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Every check a change must pass (AGENTS.md, rule 17).
+# Every check a change must pass (AGENTS.md, rule 19).
 set -eu
 cd "$(dirname "$0")/.."
 export RUSTFLAGS="${RUSTFLAGS:--D warnings}"

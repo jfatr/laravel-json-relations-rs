@@ -26,31 +26,35 @@ of the framework itself. Review every change against these rules.
 8. Use the framework's public facade (`laravel::…`). A `#[doc(hidden)]` item (`__name`, `Column::get`) is
    allowed only when no public API does the same thing generically, and only in `src/framework.rs`, with a
    comment saying why.
-9. Reuse what the framework already owns: `Column`, `ModelKey`, `SyncChanges`, `json_contains`, JSON paths in
-   `col("table.column->key")`, the query builder's `is_in` (which handles empty lists and PostgreSQL's `jsonb`
-   comparisons), and `update!` for saving. Don't copy its SQL compilation.
+9. Reuse what the framework already owns: `Column`, `ModelKey`, `json_contains`, JSON paths in
+   `col("table.column->key")`, and the query builder's `is_in` (which handles empty lists and PostgreSQL's
+   `jsonb` comparisons). Don't copy its SQL compilation.
 10. Database work goes through the query builder with bound values; never build SQL text. Path keys are
     validated (letters, digits, `_`, `-`) before they reach `col`.
-11. `#[model]`'s relation attributes are a closed set with no extension point (see the README). Don't try to
+11. Port only what laravel-rust, Rust or serde don't already do. One parent's related query and writes to the
+    JSON column are native (README, "What's native"), so this crate has no `query`, `get`, `attach`, `sync`,
+    `associate`…; it adds batch loading and `exists_where`. A new feature needs a reason it isn't native,
+    recorded in the README table, and `tests/native.rs` keeps the native equivalents honest.
+12. `#[model]`'s relation attributes are a closed set with no extension point (see the README). Don't try to
     register these relations with `with`/`has`/`with_count` through hidden traits (`AnyRelation`,
     `Model::__relation`); if a later laravel-rust adds a public extension point, adopt it and update the README.
 
 ## Behaviour
 
-12. Behaviour follows `staudenmeir/eloquent-json-relations` unless the README's "Differences" section says
+13. Behaviour follows `staudenmeir/eloquent-json-relations` unless the README's "Differences" section says
     otherwise: paths in PHP's syntax (`roles[]->role_id`), loose key matching in Rust, pivot values, and
-    `attach`/`detach`/`sync`/`toggle`/`associate`/`dissociate` semantics.
-13. Results must be the same on SQLite, PostgreSQL and MySQL/MariaDB, or the difference is documented on the
+    `whereDoesntHave` semantics.
+14. Results must be the same on SQLite, PostgreSQL and MySQL/MariaDB, or the difference is documented on the
     method and in the README. A condition's negation (`!`) must match parents without a key, as
     `whereDoesntHave` does: guard nullable JSON with `is_not_null` so SQL's three-valued logic doesn't drop them.
-14. Loading binds at most `CHUNK` (1000) keys per query.
+15. Loading binds at most `CHUNK` (1000) keys per query.
 
 ## Tests and docs
 
-15. A bug fix comes with a regression test. Integration tests run a real laravel-rust application on in-memory
+16. A bug fix comes with a regression test. Integration tests run a real laravel-rust application on in-memory
     SQLite (`tests/common`, migrations in `tests/migrations`); path parsing has unit tests in `src/path.rs`.
-16. A change to the public API updates the README example (compiled as a doctest through `ReadmeDoctests`)
+17. A change to the public API updates the README example (compiled as a doctest through `ReadmeDoctests`)
     and the comparison table with the PHP package.
-17. `Cargo.lock` stays committed, including for this library, so CI and advisory checks are reproducible.
-18. `scripts/check` must pass: formatting, clippy (pedantic) with `-D warnings`, tests, doctests and docs with
+18. `Cargo.lock` stays committed, including for this library, so CI and advisory checks are reproducible.
+19. `scripts/check` must pass: formatting, clippy (pedantic) with `-D warnings`, tests, doctests and docs with
     `-D warnings`.

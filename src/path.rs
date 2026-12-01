@@ -95,20 +95,6 @@ impl KeyPath {
             })
             .transpose()
     }
-
-    /// Returns `column`'s value of `model` with the key set to `key`, or to null for `None`.
-    pub(crate) fn write<M: Model, T: Serialize + DeserializeOwned, K: Serialize>(
-        &self,
-        column: Column<M, T>,
-        model: &M,
-        key: Option<&K>,
-    ) -> Result<T, JsonRelationError> {
-        let mut document = serde_json::to_value(framework::value(column, model))?;
-        let (last, parents) = self.keys.split_last().expect("a parsed key path has a key");
-        let parent = object_at::<M, T>(column, &mut document, parents)?;
-        parent.insert(last.clone(), serde_json::to_value(key)?);
-        Ok(serde_json::from_value(document)?)
-    }
 }
 
 impl ArrayPath {
@@ -135,11 +121,6 @@ impl ArrayPath {
             array: keys.by_ref().take(split + 1).collect(),
             item: keys.collect(),
         })
-    }
-
-    /// Whether the array's elements are objects that hold the keys.
-    pub(crate) fn holds_objects(&self) -> bool {
-        !self.item.is_empty()
     }
 
     /// The array as a query column, such as `users.options->role_ids`.
@@ -217,46 +198,6 @@ impl ArrayPath {
             .map(|(key, _)| key)
             .collect())
     }
-
-    /// Returns `column`'s value of `model` after `change` edits the array, which it receives as
-    /// pairs of each element's key, if it has one, and the element. A missing or null array
-    /// starts empty.
-    pub(crate) fn edit<M, T, K>(
-        &self,
-        column: Column<M, T>,
-        model: &M,
-        change: impl FnOnce(
-            Vec<(Option<K>, Value)>,
-            &dyn Fn(&K) -> Result<Value, JsonRelationError>,
-        ) -> Result<Vec<Value>, JsonRelationError>,
-    ) -> Result<T, JsonRelationError>
-    where
-        M: Model,
-        T: Serialize + DeserializeOwned,
-        K: Serialize + DeserializeOwned,
-    {
-        let mut document = serde_json::to_value(framework::value(column, model))?;
-        let slot = match self.array.split_last() {
-            None => &mut document,
-            Some((last, parents)) => object_at::<M, T>(column, &mut document, parents)?
-                .entry(last.clone())
-                .or_insert(Value::Null),
-        };
-        let elements = match slot.take() {
-            Value::Null => Vec::new(),
-            Value::Array(elements) => elements,
-            other => return Err(unexpected::<M, T>(column, &self.array, "an array", &other)),
-        };
-        let elements = elements
-            .into_iter()
-            .map(|element| {
-                let key = get(&element, &self.item).and_then(decode_key);
-                (key, element)
-            })
-            .collect();
-        *slot = Value::Array(change(elements, &|key| self.element(key))?);
-        Ok(serde_json::from_value(document)?)
-    }
 }
 
 /// The column and path as a query column name, such as `users.options->roles`.
@@ -275,36 +216,6 @@ fn get<'a>(value: &'a Value, keys: &[String]) -> Option<&'a Value> {
         .iter()
         .try_fold(value, |value, key| value.as_object()?.get(key))?;
     (!found.is_null()).then_some(found)
-}
-
-/// The object at `keys` in `document`, which it creates where the path is missing or null.
-fn object_at<'a, M: Model, T>(
-    column: Column<M, T>,
-    document: &'a mut Value,
-    keys: &[String],
-) -> Result<&'a mut Map<String, Value>, JsonRelationError> {
-    let mut current = document;
-    for (depth, key) in keys.iter().enumerate() {
-        current = object_in::<M, T>(column, current, &keys[..depth])?
-            .entry(key.clone())
-            .or_insert(Value::Null);
-    }
-    object_in::<M, T>(column, current, keys)
-}
-
-/// `value` as an object, which replaces null.
-fn object_in<'a, M: Model, T>(
-    column: Column<M, T>,
-    value: &'a mut Value,
-    keys: &[String],
-) -> Result<&'a mut Map<String, Value>, JsonRelationError> {
-    if value.is_null() {
-        *value = Value::Object(Map::new());
-    }
-    match value {
-        Value::Object(object) => Ok(object),
-        other => Err(unexpected::<M, T>(column, keys, "an object", other)),
-    }
 }
 
 /// Reads `value` as a key. A key stored as a string also matches a numeric key type, and a

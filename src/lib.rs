@@ -9,12 +9,13 @@
 //!   value inside a JSON column, such as `options->author_id` (PHP's `belongsTo` and `hasMany`
 //!   with a JSON key).
 //!
-//! laravel-rust's relations are the fields that `#[model]` declares, from a closed set of
-//! attributes, so a package can't add a kind of relation to `with`, `has`, or `with_count`.
-//! These relations are values instead, such as `User::ROLES`, whose methods build queries with
-//! the framework's query builder and bound values: `query` for one parent, `load` for many in
-//! one query per thousand keys, and `exists_where` for a condition on the parent query. The
-//! README compares them with the PHP package.
+//! It ports only what laravel-rust and serde don't already do. For one parent, the framework's
+//! query builder is enough (`col("users.options->role_ids").json_contains(role.id)`,
+//! `Role::id.is_in(ids)`, `col("posts.meta->author_id").eq(user.id)`), and writes are serde
+//! edits of a `Json<T>` field saved with `update!`; the README shows each of them. What's left
+//! is what `#[model]` relations would give and laravel-rust can't extend, because its relation
+//! attributes are a closed set: loading the related models of many parents without one query per
+//! parent (`load`), and portable `has`/`whereHas` conditions on the parent query (`exists_where`).
 
 mod belongs_to_json;
 mod error;
