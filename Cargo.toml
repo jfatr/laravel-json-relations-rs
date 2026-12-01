@@ -1,0 +1,46 @@
+[package]
+name = "laravel-json-relations"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "Relations through JSON columns for laravel-rust models, ported from staudenmeir/eloquent-json-relations"
+readme = "README.md"
+keywords = ["laravel", "eloquent", "json", "relations", "orm"]
+categories = ["database"]
+publish = false
+
+[lib]
+name = "laravel_json_relations"
+
+[dependencies]
+# Caret requirement on purpose: an exact pin (`=0.1.x`) can't be combined with apps on newer patches.
+laravel = { package = "laravel-rust", version = "0.1.1", default-features = false, features = ["database"] }
+serde = "1"
+serde_json = "1"
+
+[features]
+# laravel-rust refuses to build its database layer without a driver. An application already
+# enables one on its own `laravel` dependency; these features only matter for building this
+# crate on its own, such as `cargo check --features sqlite`.
+sqlite = ["laravel/database-sqlite"]
+postgres = ["laravel/database-postgres"]
+mysql = ["laravel/database-mysql"]
+
+[dev-dependencies]
+laravel = { package = "laravel-rust", version = "0.1.1", default-features = false, features = ["database-sqlite"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+missing_errors_doc = "warn"
+doc_markdown = "warn"
