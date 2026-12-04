@@ -8,7 +8,7 @@ Everything else in the PHP package is native already. This crate covers only wha
 ```toml
 [dependencies]
 laravel = { package = "laravel-rust", version = "0.1", features = ["database-sqlite"] }
-laravel-json-relations = { path = "../laravel-json-relations-rs" }
+laravel-json-relations = "0.1"
 ```
 
 The application's own `laravel` dependency picks the database driver; this crate's `sqlite`,

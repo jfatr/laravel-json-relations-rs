@@ -5,10 +5,10 @@ edition = "2024"
 rust-version = "1.99"
 license = "MIT"
 description = "Relations through JSON columns for laravel-rust models, ported from staudenmeir/eloquent-json-relations"
+repository = "https://github.com/jfatr/laravel-json-relations-rs"
 readme = "README.md"
 keywords = ["laravel", "eloquent", "json", "relations", "orm"]
 categories = ["database"]
-publish = false
 
 [lib]
 name = "laravel_json_relations"
