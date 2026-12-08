@@ -7,7 +7,7 @@ use laravel::db::Json;
 use laravel_json_relations::{BelongsToJson, JsonRelationError};
 use serde_json::json;
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn loads_every_parent_in_its_arrays_order() -> laravel::Result<()> {
     let users = users().await?;
     let roles = User::ROLES.load(&users).await?;
@@ -31,7 +31,7 @@ async fn loads_every_parent_in_its_arrays_order() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn loads_objects_with_their_pivot_values() -> laravel::Result<()> {
     let users = users().await?;
     let roles = User::ROLE_OBJECTS.load_pivot(&users).await?;
@@ -51,7 +51,7 @@ async fn loads_objects_with_their_pivot_values() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn filters_parents_by_their_related_rows() -> laravel::Result<()> {
     let with_roles = User::query()
         .filter(User::ROLES.exists().await?)
@@ -79,7 +79,7 @@ async fn filters_parents_by_their_related_rows() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn reports_malformed_paths_and_json() -> laravel::Result<()> {
     let users = users().await?;
     let broken: BelongsToJson<User, _, Role, i64> =

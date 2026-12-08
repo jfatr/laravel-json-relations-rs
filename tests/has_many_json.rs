@@ -8,7 +8,7 @@ async fn roles() -> laravel::Result<Vec<Role>> {
     Role::query().order_by(Role::id).get().await
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn loads_every_parent() -> laravel::Result<()> {
     let roles = roles().await?;
     let users = Role::USERS
@@ -28,7 +28,7 @@ async fn loads_every_parent() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn filters_parents_by_their_related_rows() -> laravel::Result<()> {
     let used = Role::query()
         .filter(Role::USERS.exists().await?)
@@ -47,13 +47,20 @@ async fn filters_parents_by_their_related_rows() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
-async fn arrays_of_objects_on_sqlite() -> laravel::Result<()> {
+#[laravel::test(app = app)]
+async fn arrays_of_objects() -> laravel::Result<()> {
     let roles = roles().await?;
     // Loading searches the arrays with `json_contains`, which needs PostgreSQL, MySQL, or MariaDB
     // for objects.
-    let error = Role::USER_OBJECTS.load(&roles).await.unwrap_err();
-    assert!(error.to_string().contains("json_contains"), "{error}");
+    let loaded = Role::USER_OBJECTS.load(&roles).await;
+    if driver() == laravel::db::Driver::Sqlite {
+        let error = loaded.unwrap_err();
+        assert!(error.to_string().contains("json_contains"), "{error}");
+    } else {
+        let loaded = loaded?;
+        let users: Vec<Vec<&str>> = loaded.iter().map(user_names).collect();
+        assert_eq!(users, [vec!["Ann"], vec![], vec!["Ann"], vec![]]);
+    }
 
     // `exists_where` reads the arrays in Rust, so it works with objects everywhere.
     let used = Role::query()
