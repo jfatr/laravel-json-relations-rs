@@ -128,13 +128,15 @@ impl ArrayPath {
         col(sql_path::<M, T>(column, &self.array))
     }
 
-    /// The value that `json_contains` looks for in the array to find `key`: the key itself, or an
-    /// object that holds it.
+    /// The value that `json_contains` looks for in the array to find `key`: a one-element array
+    /// of the key itself, or of an object that holds it. PostgreSQL's `@>` finds a bare object
+    /// only in an object, not among an array's elements, so the element goes in an array, which
+    /// means the same on every driver.
     pub(crate) fn needle<K: Serialize>(
         &self,
         key: &K,
     ) -> Result<SqlValue<'static>, JsonRelationError> {
-        Ok(SqlValue::json(self.element(key)?))
+        Ok(SqlValue::json(Value::Array(vec![self.element(key)?])))
     }
 
     /// The members of an element other than the one that holds its key, as PHP's `pivot`.
@@ -285,6 +287,15 @@ mod tests {
         assert_eq!(decode_key::<i64>(&Value::from("5")), Some(5));
         assert_eq!(decode_key::<String>(&Value::from(5)), Some("5".to_owned()));
         assert_eq!(decode_key::<i64>(&Value::from("five")), None);
+    }
+
+    #[test]
+    fn needles_are_arrays_of_one_element() {
+        let path = ArrayPath::parse("roles[]->role_id").unwrap();
+        assert_eq!(
+            path.needle(&1).unwrap(),
+            SqlValue::json(serde_json::json!([{ "role_id": 1 }]))
+        );
     }
 
     #[test]
