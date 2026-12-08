@@ -1,6 +1,6 @@
 //! The only module that uses laravel-rust's `#[doc(hidden)]` items (AGENTS.md, rule 8).
 //!
-//! laravel-rust 0.2 has no public, generic way to do either of these things for an `M: Model`:
+//! laravel-rust 0.3 has no public, generic way to do either of these things for an `M: Model`:
 //! `#[model]` generates `query()` as an inherent method, not a trait method, and a `Column`'s
 //! value is read with `Column::get`, which is hidden. Both are what the framework's own relations
 //! and `spatie-laravel-permission` use.
