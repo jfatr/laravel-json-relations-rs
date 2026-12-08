@@ -198,7 +198,18 @@ scripts/check
 
 It runs `cargo fmt --check`, clippy with `-D warnings` (pedantic), the unit and integration tests
 (in-memory SQLite, `tests/`, including `tests/native.rs` for the native equivalents above),
-doctests (this README included), and `cargo doc` with `-D warnings`. See [AGENTS.md](AGENTS.md).
+doctests (this README included), and `cargo doc` with `-D warnings`. The same integration tests run on
+PostgreSQL or MySQL when a server URL is set, with the driver's feature and one thread (every test
+refreshes the one server database):
+
+```bash
+POSTGRES_URL=postgres://postgres:postgres@localhost/json_relations \
+    cargo test --features postgres -- --test-threads=1
+MYSQL_URL=mysql://root:root@localhost/json_relations \
+    cargo test --features mysql -- --test-threads=1
+```
+
+See [AGENTS.md](AGENTS.md).
 
 ## License
 

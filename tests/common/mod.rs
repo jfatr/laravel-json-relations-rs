@@ -60,16 +60,34 @@ impl Post {
 
 db::migrations!(pub fn migrations = "tests/migrations");
 
-/// An application on an in-memory SQLite database with the seed below.
-pub fn sqlite() -> Application {
+/// The application the tests run on, with the seed below: PostgreSQL when `POSTGRES_URL` is set,
+/// else MySQL when `MYSQL_URL` is set, else in-memory SQLite. A server run needs the driver's
+/// feature and `--test-threads=1`, because every test refreshes the one server database.
+pub fn app() -> Application {
+    if let Ok(url) = std::env::var("POSTGRES_URL") {
+        on("pgsql", &url)
+    } else if let Ok(url) = std::env::var("MYSQL_URL") {
+        on("mysql", &url)
+    } else {
+        on("sqlite", "sqlite::memory:")
+    }
+}
+
+/// The application on the database at `url`.
+pub fn on(connection: &str, url: &str) -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_env("DB_CONNECTION", "sqlite")
-        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_env("DB_CONNECTION", connection)
+        .with_env("DATABASE_URL", url)
         .with_migrations(migrations())
         .refresh_database()
         .seed(seed)
         .create()
+}
+
+/// The driver of the default connection.
+pub fn driver() -> db::Driver {
+    db::default_connection().unwrap().driver()
 }
 
 /// Roles: 1 admin, 2 editor, 3 viewer, 4 guest.
@@ -83,9 +101,12 @@ pub fn sqlite() -> Application {
 ///
 /// Posts: 1 Rust and 2 PHP by Ann, 3 Go by Bob, 4 Orphan without `meta`, 5 Ghost by a missing
 /// user 99.
+///
+/// The ids are explicit: on PostgreSQL and MySQL the database outlives each test, and its
+/// auto-increment keeps counting, so generated ids would drift from the ids the JSON holds.
 async fn seed() -> laravel::Result<()> {
-    for name in ["admin", "editor", "viewer", "guest"] {
-        create!(Role { name }).await?;
+    for (id, name) in (1_i64..).zip(["admin", "editor", "viewer", "guest"]) {
+        create!(Role { id, name }).await?;
     }
     let users: [(&str, Option<Value>); 4] = [
         (
@@ -99,8 +120,9 @@ async fn seed() -> laravel::Result<()> {
         ("Cid", None),
         ("Dee", Some(json!({ "role_ids": ["3"] }))),
     ];
-    for (name, options) in users {
+    for (id, (name, options)) in (1_i64..).zip(users) {
         create!(User {
+            id,
             name,
             options: options.map(Json)
         })
@@ -113,12 +135,26 @@ async fn seed() -> laravel::Result<()> {
         ("Orphan", None),
         ("Ghost", Some(json!({ "author_id": 99 }))),
     ];
-    for (title, meta) in posts {
+    for (id, (title, meta)) in (1_i64..).zip(posts) {
         create!(Post {
+            id,
             title,
             meta: meta.map(Json)
         })
         .await?;
+    }
+    // MySQL moves its auto-increment past an explicit id; PostgreSQL's sequences need a nudge so
+    // the rows a test creates don't reuse the seeded ids.
+    let connection = db::default_connection()?;
+    if connection.driver() == db::Driver::Postgres {
+        connection
+            .query(
+                "select setval(pg_get_serial_sequence('roles', 'id'), 4), \
+                 setval(pg_get_serial_sequence('users', 'id'), 4), \
+                 setval(pg_get_serial_sequence('posts', 'id'), 5)",
+            )
+            .select()
+            .await?;
     }
     Ok(())
 }

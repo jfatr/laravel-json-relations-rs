@@ -8,7 +8,7 @@ async fn posts() -> laravel::Result<Vec<Post>> {
     Post::query().order_by(Post::id).get().await
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn loads_each_posts_author() -> laravel::Result<()> {
     let posts = posts().await?;
     let authors = Post::AUTHOR.load(&posts).await?;
@@ -26,7 +26,7 @@ async fn loads_each_posts_author() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn filters_posts_by_their_author() -> laravel::Result<()> {
     let authored = Post::query()
         .filter(Post::AUTHOR.exists().await?)
@@ -49,7 +49,7 @@ async fn filters_posts_by_their_author() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn loads_each_users_posts() -> laravel::Result<()> {
     let users = users().await?;
     let posts = User::POSTS
@@ -60,7 +60,7 @@ async fn loads_each_users_posts() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn filters_users_by_their_posts() -> laravel::Result<()> {
     let authors = User::query()
         .filter(User::POSTS.exists().await?)

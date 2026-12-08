@@ -16,7 +16,7 @@ fn role_ids(user: &User) -> Vec<i64> {
     serde_json::from_value(ids.unwrap_or_default()).unwrap_or_default()
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn one_parents_related_rows_are_one_query() -> laravel::Result<()> {
     let ann = User::query().find_or_fail(1).await?;
     // $ann->roles
@@ -54,7 +54,7 @@ async fn one_parents_related_rows_are_one_query() -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = app)]
 async fn writes_are_serde_edits_saved_with_update() -> laravel::Result<()> {
     let mut ann = User::query().find_or_fail(1).await?;
     // $ann->roles()->sync([3, 4]); $ann->save();
