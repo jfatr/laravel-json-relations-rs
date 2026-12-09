@@ -184,6 +184,11 @@ A malformed path, JSON of the wrong shape, or an element that isn't a key is a t
 - **Arrays of objects on SQLite.** SQLite can't search them, so `HasManyJson::load` and
   `BelongsToJson::exists_where` with `roles[]->role_id` need PostgreSQL or MySQL.
   `HasManyJson::exists_where` reads the arrays in Rust, so it works everywhere.
+- **Keys are JSON primitives.** `HasManyJson::load`/`load_with` and `BelongsToJson::exists`/
+  `exists_where` search the arrays with `json_contains`, which tests containment, so they refuse a
+  key that serializes to a JSON object or array with `JsonRelationError::UnsupportedKey`, on every
+  driver. Eloquent's keys are always scalars; the other methods read the arrays in Rust and
+  accept any key.
 - **Key matching.** Rust reads keys loosely, like PHP (`"3"` matches `3`); SQL doesn't, so
   queries that search arrays only find keys stored with the key's JSON type.
 - **`whereDoesntHave` and missing keys.** The negation of `BelongsToJsonKey::exists_where`
@@ -199,15 +204,15 @@ scripts/check
 It runs `cargo fmt --check`, clippy with `-D warnings` (pedantic), the unit and integration tests
 (in-memory SQLite, `tests/`, including `tests/native.rs` for the native equivalents above),
 doctests (this README included), and `cargo doc` with `-D warnings`. The same integration tests run on
-PostgreSQL or MySQL when a server URL is set, with the driver's feature and one thread (every test
-refreshes the one server database):
+PostgreSQL or MySQL when a server URL is set, with the driver's feature:
 
 ```bash
-POSTGRES_URL=postgres://postgres:postgres@localhost/json_relations \
-    cargo test --features postgres -- --test-threads=1
-MYSQL_URL=mysql://root:root@localhost/json_relations \
-    cargo test --features mysql -- --test-threads=1
+POSTGRES_URL=postgres://postgres:postgres@localhost/json_relations cargo test --features postgres
+MYSQL_URL=mysql://root:root@localhost/json_relations cargo test --features mysql
 ```
+
+Each test borrows a numbered copy of the URL's database (`json_relations_1`, `json_relations_2`, …)
+and drops and rebuilds its tables, so name a database whose copies hold nothing to keep.
 
 See [AGENTS.md](AGENTS.md).
 

@@ -31,6 +31,15 @@ pub enum JsonRelationError {
         /// The JSON value that isn't a key.
         value: String,
     },
+    /// A key that serializes to a JSON object or array, which a search of the JSON arrays can't
+    /// tell apart from a larger object or a reordered array. Keys must be JSON numbers, strings,
+    /// booleans or null, as Eloquent's are.
+    UnsupportedKey {
+        /// The relation's array path, such as `roles[]->role_id`.
+        path: String,
+        /// The key as JSON.
+        value: String,
+    },
     /// A value couldn't be converted to or from JSON.
     Json(String),
 }
@@ -55,6 +64,13 @@ impl fmt::Display for JsonRelationError {
                 write!(
                     formatter,
                     "`{path}` holds `{value}`, which isn't a key of the related model"
+                )
+            }
+            Self::UnsupportedKey { path, value } => {
+                write!(
+                    formatter,
+                    "JSON relation `{path}` can only search for keys that are JSON numbers, \
+                     strings, booleans or null, not `{value}`"
                 )
             }
             Self::Json(message) => write!(formatter, "JSON relation value: {message}"),

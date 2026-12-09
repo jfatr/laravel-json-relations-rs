@@ -208,7 +208,9 @@ where
     ///
     /// # Errors
     ///
-    /// Returns a [`JsonRelationError`] when the path is malformed, and the query's errors.
+    /// Returns a [`JsonRelationError`] when the path is malformed,
+    /// [`JsonRelationError::UnsupportedKey`] when a related row's key serializes to a JSON object or
+    /// array, and the query's errors.
     pub async fn exists_where(&self, condition: impl IntoCondition) -> laravel::Result<Condition> {
         let path = self.path()?;
         let keys = framework::query::<N>()
