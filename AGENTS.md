@@ -53,7 +53,8 @@ of the framework itself. Review every change against these rules.
 
 16. A bug fix comes with a regression test. Integration tests run a real laravel-rust application on in-memory
     SQLite (`tests/common`, migrations in `tests/migrations`); the same tests run on PostgreSQL or MySQL when
-    `POSTGRES_URL` or `MYSQL_URL` is set (`common::app`, with the driver's feature and `--test-threads=1`).
+    `POSTGRES_URL` or `MYSQL_URL` is set (`common::app`, with the driver's feature; each test drops and
+    rebuilds a numbered copy of the URL's database, so point it at a throwaway one).
     Path parsing has unit tests in `src/path.rs`.
 17. A change to the public API updates the README example (compiled as a doctest through `ReadmeDoctests`)
     and the comparison table with the PHP package.

@@ -128,15 +128,39 @@ impl ArrayPath {
         col(sql_path::<M, T>(column, &self.array))
     }
 
-    /// The value that `json_contains` looks for in the array to find `key`: a one-element array
-    /// of the key itself, or of an object that holds it. PostgreSQL's `@>` finds a bare object
-    /// only in an object, not among an array's elements, so the element goes in an array, which
-    /// means the same on every driver.
+    /// The value that `json_contains` looks for in the array to find `key`: the key itself on a
+    /// path of keys, or a one-element array of the object that holds it on a path of objects, as
+    /// the PHP package searches (PostgreSQL's `@>` finds a bare object only in an object, not
+    /// among an array's elements). `json_contains` tests containment, which is equality only for
+    /// JSON primitives, so a key that serializes to an object or an array is refused with
+    /// [`JsonRelationError::UnsupportedKey`] on every driver.
     pub(crate) fn needle<K: Serialize>(
         &self,
         key: &K,
     ) -> Result<SqlValue<'static>, JsonRelationError> {
-        Ok(SqlValue::json(Value::Array(vec![self.element(key)?])))
+        let key = serde_json::to_value(key)?;
+        if matches!(key, Value::Object(_) | Value::Array(_)) {
+            return Err(JsonRelationError::UnsupportedKey {
+                path: self.declared(),
+                value: key.to_string(),
+            });
+        }
+        let element = self.element(&key)?;
+        Ok(SqlValue::json(if self.item.is_empty() {
+            element
+        } else {
+            Value::Array(vec![element])
+        }))
+    }
+
+    /// The path as a relation declares it, such as `roles[]->role_id`.
+    fn declared(&self) -> String {
+        let mut path = self.array.join("->");
+        if !self.item.is_empty() {
+            path.push_str("[]->");
+            path.push_str(&self.item.join("->"));
+        }
+        path
     }
 
     /// The members of an element other than the one that holds its key, as PHP's `pivot`.
@@ -290,12 +314,36 @@ mod tests {
     }
 
     #[test]
-    fn needles_are_arrays_of_one_element() {
-        let path = ArrayPath::parse("roles[]->role_id").unwrap();
+    fn needles_are_bare_keys_or_objects_in_an_array() {
+        let keys = ArrayPath::parse("role_ids").unwrap();
         assert_eq!(
-            path.needle(&1).unwrap(),
+            keys.needle(&1).unwrap(),
+            SqlValue::json(serde_json::json!(1))
+        );
+        let objects = ArrayPath::parse("roles[]->role_id").unwrap();
+        assert_eq!(
+            objects.needle(&1).unwrap(),
             SqlValue::json(serde_json::json!([{ "role_id": 1 }]))
         );
+    }
+
+    #[test]
+    fn needles_refuse_keys_that_are_objects_or_arrays() {
+        for (path, declared) in [
+            ("role_ids", "role_ids"),
+            ("roles[]->role_id", "roles[]->role_id"),
+        ] {
+            let path = ArrayPath::parse(path).unwrap();
+            for key in [serde_json::json!({ "value": 1 }), serde_json::json!([1, 2])] {
+                assert_eq!(
+                    path.needle(&key).unwrap_err(),
+                    JsonRelationError::UnsupportedKey {
+                        path: declared.to_owned(),
+                        value: key.to_string(),
+                    }
+                );
+            }
+        }
     }
 
     #[test]

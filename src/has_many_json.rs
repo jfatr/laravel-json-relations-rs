@@ -109,8 +109,9 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`JsonRelationError::InvalidPath`] when the path is malformed, the query's errors, and a
-    /// [`JsonRelationError`] when a related row's column doesn't hold an array at the path.
+    /// Returns [`JsonRelationError::InvalidPath`] when the path is malformed, the query's errors, a
+    /// [`JsonRelationError`] when a related row's column doesn't hold an array at the path, and
+    /// [`JsonRelationError::UnsupportedKey`] when a parent's key serializes to a JSON object or array.
     pub async fn load(&self, parents: &[P]) -> laravel::Result<Vec<Vec<N>>> {
         self.load_with(parents, |query| query).await
     }

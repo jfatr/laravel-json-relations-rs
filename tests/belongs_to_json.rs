@@ -110,3 +110,34 @@ async fn reports_malformed_paths_and_json() -> laravel::Result<()> {
     ));
     Ok(())
 }
+
+#[laravel::test(app = app)]
+async fn filters_parents_by_objects_in_their_arrays() -> laravel::Result<()> {
+    // Filtering searches the arrays with `json_contains`, which needs PostgreSQL, MySQL, or
+    // MariaDB for objects.
+    let with_roles = User::query()
+        .filter(User::ROLE_OBJECTS.exists().await?)
+        .order_by(User::id)
+        .get()
+        .await;
+    if driver() == laravel::db::Driver::Sqlite {
+        let error = with_roles.unwrap_err();
+        assert!(error.to_string().contains("json_contains"), "{error}");
+        return Ok(());
+    }
+    let with_roles = with_roles?;
+    assert_eq!(user_names(&with_roles), ["Ann"]);
+
+    let viewers = User::ROLE_OBJECTS
+        .exists_where(Role::name.eq("viewer"))
+        .await?;
+    let viewers = User::query().filter(viewers).get().await?;
+    assert_eq!(user_names(&viewers), ["Ann"]);
+
+    // Ann holds role 2 only in `role_ids`, not among her role objects.
+    let editors = User::ROLE_OBJECTS
+        .exists_where(Role::name.eq("editor"))
+        .await?;
+    assert!(User::query().filter(editors).get().await?.is_empty());
+    Ok(())
+}

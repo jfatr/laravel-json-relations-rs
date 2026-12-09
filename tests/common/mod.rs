@@ -62,7 +62,8 @@ db::migrations!(pub fn migrations = "tests/migrations");
 
 /// The application the tests run on, with the seed below: PostgreSQL when `POSTGRES_URL` is set,
 /// else MySQL when `MYSQL_URL` is set, else in-memory SQLite. A server run needs the driver's
-/// feature and `--test-threads=1`, because every test refreshes the one server database.
+/// feature. Each test borrows a numbered copy of the URL's database (such as `json_relations_1`)
+/// and drops and rebuilds its tables, so the URL must name a throwaway database.
 pub fn app() -> Application {
     if let Ok(url) = std::env::var("POSTGRES_URL") {
         on("pgsql", &url)
