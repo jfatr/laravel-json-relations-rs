@@ -10,6 +10,10 @@ use serde::Serialize;
 use crate::path::ArrayPath;
 use crate::{CHUNK, JsonRelationError, framework};
 
+// Each key adds an OR branch. Leave room below SQLite's default expression
+// depth of 1000 for JSON predicates and caller-supplied conditions.
+const KEYS_PER_BATCH: usize = CHUNK / 2;
+
 /// The inverse of [`BelongsToJson`](crate::BelongsToJson): the related rows whose JSON array
 /// holds the parent's key, as PHP's `hasManyJson`.
 ///
@@ -128,22 +132,19 @@ where
         clauses: impl Fn(Builder<N>) -> Builder<N>,
     ) -> laravel::Result<Vec<Vec<N>>> {
         let path = self.path()?;
-        let keys: Vec<&K> = parents
-            .iter()
-            .map(|parent| framework::value(self.local, parent))
-            .collect();
-        let mut positions: HashMap<&K, Vec<usize>> = HashMap::new();
-        for (index, key) in keys.iter().enumerate() {
-            positions.entry(*key).or_default().push(index);
+        let mut positions = HashMap::new();
+        let mut unique = Vec::new();
+        for (index, parent) in parents.iter().enumerate() {
+            let key = framework::value(self.local, parent);
+            let (_, indices) = positions.entry(key).or_insert_with(|| {
+                let batch = unique.len() / KEYS_PER_BATCH;
+                unique.push(key);
+                (batch, Vec::new())
+            });
+            indices.push(index);
         }
-        let unique: Vec<&K> = keys
-            .iter()
-            .enumerate()
-            .filter(|(index, key)| positions[*key][0] == *index)
-            .map(|(_, key)| *key)
-            .collect();
         let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
-        for chunk in unique.chunks(CHUNK) {
+        for (batch, chunk) in unique.chunks(KEYS_PER_BATCH).enumerate() {
             let checks = chunk
                 .iter()
                 .map(|key| self.holds(&path, key))
@@ -153,10 +154,14 @@ where
                 .await?
             {
                 for key in path.keys::<N, T, K>(self.foreign, &model)? {
-                    if !chunk.contains(&&key) {
+                    // A row can match multiple batches. Only fill this batch's lists.
+                    let Some((owner, indices)) = positions.get(&key) else {
+                        continue;
+                    };
+                    if *owner != batch {
                         continue;
                     }
-                    for &index in positions.get(&key).into_iter().flatten() {
+                    for &index in indices {
                         lists[index].push(model.clone());
                     }
                 }
