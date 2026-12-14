@@ -103,7 +103,7 @@ but start inside the column that the first argument names: `'options->roles[]->r
 | `HasManyJsonKey` | `hasMany(Post::class, 'meta->author_id')` | `HasManyJsonKey::new(User::id, Post::meta, "author_id")` |
 
 Each has `load(&parents)` / `load_with(&parents, clauses)`, which return one list per parent in
-the parents' order (`Option<N>` for `BelongsToJsonKey`) with one query per 1000 keys, and
+the parents' order (`Option<N>` for `BelongsToJsonKey`) with one query per 1000 keys (500 for `HasManyJson` to stay below SQLite's expression depth limit), and
 `exists()` / `exists_where(condition)`, which return a `Condition` for the parent query.
 `BelongsToJson` also has `load_pivot`, whose `Pivoted { model, pivot }` holds the members of the
 array's object other than the key.

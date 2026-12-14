@@ -71,3 +71,22 @@ async fn arrays_of_objects() -> laravel::Result<()> {
     assert_eq!(names(&used), ["admin", "viewer"]);
     Ok(())
 }
+
+#[laravel::test(app = app)]
+async fn many_parents_share_users_across_batches() -> laravel::Result<()> {
+    let roles = roles().await?;
+    let mut parents = vec![roles[0].clone()];
+    for id in 5..=1004 {
+        let mut role = roles[3].clone();
+        role.id = id;
+        parents.push(role);
+    }
+    parents.push(roles[1].clone());
+    let users = Role::USERS
+        .load_with(&parents, |query| query.order_by(User::id))
+        .await?;
+    assert_eq!(user_names(&users[0]), ["Ann"]);
+    assert!(users[1..=1000].iter().all(Vec::is_empty));
+    assert_eq!(user_names(&users[1001]), ["Ann", "Bob"]);
+    Ok(())
+}
