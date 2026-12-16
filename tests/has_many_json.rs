@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
+
 use common::*;
 
 async fn roles() -> laravel::Result<Vec<Role>> {
@@ -75,16 +77,42 @@ async fn arrays_of_objects() -> laravel::Result<()> {
 #[laravel::test(app = app)]
 async fn many_parents_share_users_across_batches() -> laravel::Result<()> {
     let roles = roles().await?;
-    let mut parents = vec![roles[0].clone()];
-    for id in 5..=1004 {
+    let role = |id| {
         let mut role = roles[3].clone();
         role.id = id;
-        parents.push(role);
-    }
+        role
+    };
+    // The number of queries on `users`, to check how many keys each batch binds.
+    let queries = Arc::new(Mutex::new(0));
+    laravel::db::listen({
+        let queries = Arc::clone(&queries);
+        move |query| {
+            if query.sql.contains("users") {
+                *queries.lock().unwrap() += 1;
+            }
+        }
+    });
+    let ran = || std::mem::take(&mut *queries.lock().unwrap());
+
+    // 500 distinct keys, one of them twice, fit one query: keys are deduplicated before batching.
+    let mut parents = vec![roles[0].clone()];
+    parents.extend((5..=503).map(role));
+    parents.push(roles[0].clone());
+    Role::USERS.load(&parents).await?;
+    assert_eq!(ran(), 1);
+    // 501 distinct keys take two.
+    parents.push(role(504));
+    Role::USERS.load(&parents).await?;
+    assert_eq!(ran(), 2);
+
+    let mut parents = vec![roles[0].clone()];
+    parents.extend((5..=1004).map(role));
     parents.push(roles[1].clone());
     let users = Role::USERS
         .load_with(&parents, |query| query.order_by(User::id))
         .await?;
+    // 1002 distinct keys: two batches of 500 and one of 2.
+    assert_eq!(ran(), 3);
     assert_eq!(user_names(&users[0]), ["Ann"]);
     assert!(users[1..=1000].iter().all(Vec::is_empty));
     assert_eq!(user_names(&users[1001]), ["Ann", "Bob"]);
