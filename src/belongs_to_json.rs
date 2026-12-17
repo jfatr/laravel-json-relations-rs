@@ -152,6 +152,25 @@ where
         clauses: impl Fn(Builder<N>) -> Builder<N>,
     ) -> laravel::Result<Vec<Vec<Pivoted<N>>>> {
         let path = self.path()?;
+        let mut lists: Vec<Vec<Pivoted<N>>> = vec![Vec::new(); parents.len()];
+        for (connection, indices) in framework::by_connection(parents) {
+            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
+            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
+            for (index, related) in indices.into_iter().zip(loaded) {
+                lists[index] = related;
+            }
+        }
+        Ok(lists)
+    }
+
+    /// Loads the related models of `parents`, all read from `connection`.
+    async fn load_group(
+        &self,
+        path: &ArrayPath,
+        parents: &[&P],
+        connection: Option<&str>,
+        clauses: impl Fn(Builder<N>) -> Builder<N>,
+    ) -> laravel::Result<Vec<Vec<Pivoted<N>>>> {
         let entries = parents
             .iter()
             .map(|parent| path.entries::<P, T, K>(self.local, parent))
@@ -165,8 +184,9 @@ where
             .collect();
         let mut related = HashMap::new();
         for chunk in keys.chunks(CHUNK) {
-            let query =
-                clauses(framework::query::<N>().filter(self.owner.expr().is_in(chunk.to_vec())));
+            let query = clauses(
+                framework::related::<N>(connection).filter(self.owner.expr().is_in(chunk.to_vec())),
+            );
             for model in query.get().await? {
                 related.insert(framework::value(self.owner, &model).clone(), model);
             }
@@ -205,6 +225,9 @@ where
     /// keys of the matching related rows first, and the condition binds them. It's a snapshot:
     /// rows that change afterwards don't change the condition, and many matching rows make a
     /// long condition. On SQLite it needs an array of keys, not of objects.
+    ///
+    /// The query for the keys runs on the related model's connection. For parents on another
+    /// connection, call this inside `laravel::db::using_connection`.
     ///
     /// # Errors
     ///

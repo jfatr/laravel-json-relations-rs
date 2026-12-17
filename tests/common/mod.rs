@@ -1,7 +1,9 @@
 #![allow(dead_code, missing_docs)]
 
+use laravel::config::database::ConnectionConfig;
 use laravel::db::Json;
 use laravel::model::{create, model};
+use laravel::str::Ulid;
 use laravel::{Application, db};
 use laravel_json_relations::{BelongsToJson, BelongsToJsonKey, HasManyJson, HasManyJsonKey};
 use serde_json::{Value, json};
@@ -24,6 +26,21 @@ pub struct Role {
 /// `meta->author_id` refers to a user.
 #[model]
 pub struct Post {
+    pub id: i64,
+    pub title: String,
+    pub meta: Option<Json<Value>>,
+}
+
+/// A tag keyed by a ULID, which laravel-rust 0.4 displays, binds and stores in lowercase.
+#[model]
+pub struct Tag {
+    pub id: Ulid,
+    pub name: String,
+}
+
+/// `meta->tag_ids` holds tags' keys and `meta->tag_id` one tag's key.
+#[model]
+pub struct Note {
     pub id: i64,
     pub title: String,
     pub meta: Option<Json<Value>>,
@@ -58,6 +75,20 @@ impl Post {
         BelongsToJsonKey::new(Post::meta, "author_id", User::id);
 }
 
+impl Note {
+    pub const TAGS: BelongsToJson<Note, Options, Tag, Ulid> =
+        BelongsToJson::new(Note::meta, "tag_ids", Tag::id);
+    pub const TAG: BelongsToJsonKey<Note, Options, Tag, Ulid> =
+        BelongsToJsonKey::new(Note::meta, "tag_id", Tag::id);
+}
+
+impl Tag {
+    pub const NOTES: HasManyJson<Tag, Ulid, Note, Options> =
+        HasManyJson::new(Tag::id, Note::meta, "tag_ids");
+    pub const PINNED: HasManyJsonKey<Tag, Ulid, Note, Options> =
+        HasManyJsonKey::new(Tag::id, Note::meta, "tag_id");
+}
+
 db::migrations!(pub fn migrations = "tests/migrations");
 
 /// The application the tests run on, with the seed below: PostgreSQL when `POSTGRES_URL` is set,
@@ -74,12 +105,18 @@ pub fn app() -> Application {
     }
 }
 
-/// The application on the database at `url`.
+/// The application on the database at `url`, with a second, empty in-memory SQLite connection
+/// named `other` that `tests/connections.rs` fills.
 pub fn on(connection: &str, url: &str) -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("DB_CONNECTION", connection)
         .with_env("DATABASE_URL", url)
+        .with_config(|config, _| {
+            config
+                .database
+                .add_connection("other", ConnectionConfig::new("sqlite::memory:"));
+        })
         .with_migrations(migrations())
         .refresh_database()
         .seed(seed)
@@ -166,6 +203,10 @@ pub fn names<'a>(models: impl IntoIterator<Item = &'a Role>) -> Vec<&'a str> {
 
 pub fn user_names<'a>(models: impl IntoIterator<Item = &'a User>) -> Vec<&'a str> {
     models.into_iter().map(|user| user.name.as_str()).collect()
+}
+
+pub fn note_titles<'a>(models: impl IntoIterator<Item = &'a Note>) -> Vec<&'a str> {
+    models.into_iter().map(|note| note.title.as_str()).collect()
 }
 
 pub fn titles<'a>(models: impl IntoIterator<Item = &'a Post>) -> Vec<&'a str> {

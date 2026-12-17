@@ -153,6 +153,25 @@ where
         clauses: impl Fn(Builder<N>) -> Builder<N>,
     ) -> laravel::Result<Vec<Option<N>>> {
         let path = self.path()?;
+        let mut lists: Vec<Option<N>> = vec![None; parents.len()];
+        for (connection, indices) in framework::by_connection(parents) {
+            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
+            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
+            for (index, related) in indices.into_iter().zip(loaded) {
+                lists[index] = related;
+            }
+        }
+        Ok(lists)
+    }
+
+    /// Loads the related models of `parents`, all read from `connection`.
+    async fn load_group(
+        &self,
+        path: &KeyPath,
+        parents: &[&P],
+        connection: Option<&str>,
+        clauses: impl Fn(Builder<N>) -> Builder<N>,
+    ) -> laravel::Result<Vec<Option<N>>> {
         let keys = parents
             .iter()
             .map(|parent| path.key::<P, T, K>(self.foreign, parent))
@@ -166,8 +185,9 @@ where
             .collect();
         let mut related = HashMap::new();
         for chunk in unique.chunks(CHUNK) {
-            let query =
-                clauses(framework::query::<N>().filter(self.owner.expr().is_in(chunk.to_vec())));
+            let query = clauses(
+                framework::related::<N>(connection).filter(self.owner.expr().is_in(chunk.to_vec())),
+            );
             for model in query.get().await? {
                 related.insert(framework::value(self.owner, &model).clone(), model);
             }
@@ -192,6 +212,9 @@ where
     ///
     /// PostgreSQL can't compare a JSON value with a column of another type, so this runs a query
     /// for the keys of the matching related rows first, and the condition binds them.
+    ///
+    /// The query for the keys runs on the related model's connection. For parents on another
+    /// connection, call this inside `laravel::db::using_connection`.
     ///
     /// # Errors
     ///
@@ -260,6 +283,25 @@ where
         clauses: impl Fn(Builder<N>) -> Builder<N>,
     ) -> laravel::Result<Vec<Vec<N>>> {
         let path = self.path()?;
+        let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
+        for (connection, indices) in framework::by_connection(parents) {
+            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
+            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
+            for (index, related) in indices.into_iter().zip(loaded) {
+                lists[index] = related;
+            }
+        }
+        Ok(lists)
+    }
+
+    /// Loads the related models of `parents`, all read from `connection`.
+    async fn load_group(
+        &self,
+        path: &KeyPath,
+        parents: &[&P],
+        connection: Option<&str>,
+        clauses: impl Fn(Builder<N>) -> Builder<N>,
+    ) -> laravel::Result<Vec<Vec<N>>> {
         let mut positions: HashMap<K, Vec<usize>> = HashMap::new();
         for (index, parent) in parents.iter().enumerate() {
             positions
@@ -271,7 +313,8 @@ where
         let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
         for chunk in keys.chunks(CHUNK) {
             let query = clauses(
-                framework::query::<N>().filter(path.expr(self.foreign).is_in(chunk.to_vec())),
+                framework::related::<N>(connection)
+                    .filter(path.expr(self.foreign).is_in(chunk.to_vec())),
             );
             for model in query.get().await? {
                 let Some(key) = path.key::<N, T, K>(self.foreign, &model)? else {
@@ -299,6 +342,9 @@ where
     ///
     /// Like [`BelongsToJsonKey::exists_where`], it runs a query for the keys that the matching
     /// related rows hold first, and the condition binds them.
+    ///
+    /// The query for the keys runs on the related model's connection. For parents on another
+    /// connection, call this inside `laravel::db::using_connection`.
     ///
     /// # Errors
     ///

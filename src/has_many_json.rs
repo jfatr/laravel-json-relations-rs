@@ -132,6 +132,25 @@ where
         clauses: impl Fn(Builder<N>) -> Builder<N>,
     ) -> laravel::Result<Vec<Vec<N>>> {
         let path = self.path()?;
+        let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
+        for (connection, indices) in framework::by_connection(parents) {
+            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
+            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
+            for (index, related) in indices.into_iter().zip(loaded) {
+                lists[index] = related;
+            }
+        }
+        Ok(lists)
+    }
+
+    /// Loads the related models of `parents`, all read from `connection`.
+    async fn load_group(
+        &self,
+        path: &ArrayPath,
+        parents: &[&P],
+        connection: Option<&str>,
+        clauses: impl Fn(Builder<N>) -> Builder<N>,
+    ) -> laravel::Result<Vec<Vec<N>>> {
         let mut positions = HashMap::new();
         let mut unique = Vec::new();
         for (index, parent) in parents.iter().enumerate() {
@@ -147,9 +166,9 @@ where
         for (batch, chunk) in unique.chunks(KEYS_PER_BATCH).enumerate() {
             let checks = chunk
                 .iter()
-                .map(|key| self.holds(&path, key))
+                .map(|key| self.holds(path, key))
                 .collect::<Result<Vec<_>, _>>()?;
-            for model in clauses(framework::query::<N>().filter(any(checks)))
+            for model in clauses(framework::related::<N>(connection).filter(any(checks)))
                 .get()
                 .await?
             {
@@ -185,6 +204,9 @@ where
     /// Like [`BelongsToJson::exists_where`](crate::BelongsToJson::exists_where), it runs a query
     /// first: it reads the arrays of the matching related rows, and the condition binds the
     /// parent keys they hold.
+    ///
+    /// The query for the keys runs on the related model's connection. For parents on another
+    /// connection, call this inside `laravel::db::using_connection`.
     ///
     /// # Errors
     ///

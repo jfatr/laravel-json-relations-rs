@@ -1,15 +1,19 @@
 # laravel-json-relations
 
 What [`staudenmeir/eloquent-json-relations`](https://github.com/staudenmeir/eloquent-json-relations)
-does that [Laravel for Rust](https://docs.rs/laravel-rust) (`laravel-rust` 0.3) and serde don't:
+does that [Laravel for Rust](https://docs.rs/laravel-rust) (`laravel-rust` 0.4) and serde don't:
 **loading the JSON relations of many models at once, and `has`/`whereHas` filters by them.**
 Everything else in the PHP package is native already. This crate covers only what's missing.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.3", features = ["database-sqlite"] }
-laravel-json-relations = "0.3"
+laravel = { package = "laravel-rust", version = "0.4", features = ["database-sqlite"] }
+laravel-json-relations = "0.4"
 ```
+
+Applications still on `laravel-rust` 0.3 use `laravel-json-relations = "0.3"` (0.3.1 on
+crates.io): each version of this crate follows one minor version of laravel-rust, so an
+application never builds two of them.
 
 The application's own `laravel` dependency picks the database driver; this crate's `sqlite`,
 `postgres` and `mysql` features only matter when it is built alone.
@@ -28,6 +32,7 @@ The application's own `laravel` dependency picks the database driver; this crate
 | **eager loading** `User::with('roles')` for a list of models | `User::ROLES.load(&users)` | **this crate** |
 | `$role->pivot` of an array of objects, while eager loading | `User::ROLE_OBJECTS.load_pivot(&users)` | **this crate** |
 | **`has`, `whereHas`, `whereDoesntHave`** | `User::ROLES.exists_where(cond).await?`, `!` | **this crate** |
+| constrained eager loading `User::with(['roles' => fn ($q) => ..])` | `User::ROLES.load_with(&users, \|q\| q.filter(..))` | **this crate** |
 | `withCount('roles')` | `load(..)` + `len()` | via this crate |
 | `BelongsToMany` with JSON pivot columns, morph relations with JSON keys, `hasManyThroughJson`, composite keys | — | not ported |
 
@@ -103,7 +108,9 @@ but start inside the column that the first argument names: `'options->roles[]->r
 | `HasManyJsonKey` | `hasMany(Post::class, 'meta->author_id')` | `HasManyJsonKey::new(User::id, Post::meta, "author_id")` |
 
 Each has `load(&parents)` / `load_with(&parents, clauses)`, which return one list per parent in
-the parents' order (`Option<N>` for `BelongsToJsonKey`) with one query per 1000 keys (500 for `HasManyJson` to stay below SQLite's expression depth limit), and
+the parents' order. As laravel-rust's own `load`, they query the related model on the connection
+each parent was read from (unless the related model names its own with `#[model(connection)]`),
+so a list may mix parents of several connections (`Option<N>` for `BelongsToJsonKey`) with one query per 1000 keys (500 for `HasManyJson` to stay below SQLite's expression depth limit), and
 `exists()` / `exists_where(condition)`, which return a `Condition` for the parent query.
 `BelongsToJson` also has `load_pivot`, whose `Pivoted { model, pivot }` holds the members of the
 array's object other than the key.
@@ -176,8 +183,9 @@ A malformed path, JSON of the wrong shape, or an element that isn't a key is a t
 
 ## Differences from the PHP package
 
-- **Not `#[model]` relations.** `with`, `has`, `with_count`, `load_missing` and serialization of
-  loaded relations don't know them; `load` returns lists instead of filling a field.
+- **Not `#[model]` relations.** `with`, `with_where`, `with_required`, `has`, `with_count`,
+  `load_missing`, `load_where` and serialization of loaded relations don't know them; `load` and
+  `load_with` return lists instead of filling a field.
 - **`exists_where` runs a query first.** It reads the keys of the matching related rows and binds
   them in the condition (`IN (..)`, or one `json_contains` per key for `BelongsToJson`). The
   condition is a snapshot, and many matching rows make a long condition.
@@ -193,7 +201,25 @@ A malformed path, JSON of the wrong shape, or an element that isn't a key is a t
   queries that search arrays only find keys stored with the key's JSON type.
 - **`whereDoesntHave` and missing keys.** The negation of `BelongsToJsonKey::exists_where`
   matches parents without a key, as `whereDoesntHave` does.
+- **`exists_where` and connections.** Its query for the related keys runs on the related model's
+  connection, not the parent query's, because a `Condition` doesn't know where it will run. For
+  parents on another connection, call it inside `laravel::db::using_connection(name, ..)`.
 - **Databases.** SQLite, PostgreSQL and MySQL/MariaDB; laravel-rust has no SQL Server driver.
+
+## Upgrading from 0.3
+
+laravel-rust 0.4's `laravel::str::Ulid` binds, serializes and stores lowercase values, and
+parses either case. Where JSON holds ULID keys that 0.3 wrote in uppercase:
+
+- `BelongsToJson` and `BelongsToJsonKey` still find their related rows: they read the keys in Rust
+  and bind them in lowercase, so only the related table's own keys need lowercasing, as the
+  laravel-rust upgrade guide says.
+- `HasManyJson` and `HasManyJsonKey` search the JSON in SQL, which compares text by case on every
+  driver (MySQL's JSON comparisons too), so they miss the uppercase keys, and so do
+  `BelongsToJson::exists_where` and `BelongsToJsonKey::exists_where`. Rewrite those JSON values
+  in lowercase.
+
+`tests/ulid.rs` shows each case.
 
 ## Development
 
