@@ -152,29 +152,33 @@ where
         clauses: impl Fn(Builder<N>) -> Builder<N>,
     ) -> laravel::Result<Vec<Vec<Pivoted<N>>>> {
         let path = self.path()?;
-        let entries = parents
-            .iter()
-            .map(|parent| path.entries::<P, T, K>(self.local, parent))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut seen = HashSet::new();
-        let keys: Vec<K> = entries
-            .iter()
-            .flatten()
-            .filter(|(key, _)| seen.insert(key.clone()))
-            .map(|(key, _)| key.clone())
-            .collect();
-        let mut related = HashMap::new();
-        for chunk in keys.chunks(CHUNK) {
-            let query =
-                clauses(framework::query::<N>().filter(self.owner.expr().is_in(chunk.to_vec())));
-            for model in query.get().await? {
-                related.insert(framework::value(self.owner, &model).clone(), model);
+        let mut lists: Vec<Vec<Pivoted<N>>> = vec![Vec::new(); parents.len()];
+        // Inline, not a helper taking `&clauses`: a reference held across an `await` would make
+        // the future `Send` only for `Sync` clauses.
+        for (connection, positions) in framework::by_connection(parents) {
+            let entries = positions
+                .iter()
+                .map(|&index| path.entries::<P, T, K>(self.local, &parents[index]))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut seen = HashSet::new();
+            let keys: Vec<K> = entries
+                .iter()
+                .flatten()
+                .filter(|(key, _)| seen.insert(key.clone()))
+                .map(|(key, _)| key.clone())
+                .collect();
+            let mut related = HashMap::new();
+            for chunk in keys.chunks(CHUNK) {
+                let query = clauses(
+                    framework::related::<N>(connection)
+                        .filter(self.owner.expr().is_in(chunk.to_vec())),
+                );
+                for model in query.get().await? {
+                    related.insert(framework::value(self.owner, &model).clone(), model);
+                }
             }
-        }
-        Ok(entries
-            .into_iter()
-            .map(|entries| {
-                entries
+            for (index, entries) in positions.into_iter().zip(entries) {
+                lists[index] = entries
                     .into_iter()
                     .filter_map(|(key, element)| {
                         let model = related.get(&key)?.clone();
@@ -183,9 +187,10 @@ where
                             pivot: path.pivot(element),
                         })
                     })
-                    .collect()
-            })
-            .collect())
+                    .collect();
+            }
+        }
+        Ok(lists)
     }
 
     /// Returns the condition that a parent refers to at least one related row, as
@@ -205,6 +210,9 @@ where
     /// keys of the matching related rows first, and the condition binds them. It's a snapshot:
     /// rows that change afterwards don't change the condition, and many matching rows make a
     /// long condition. On SQLite it needs an array of keys, not of objects.
+    ///
+    /// The query for the keys runs on the related model's connection. For parents on another
+    /// connection, call this inside `laravel::db::using_connection`.
     ///
     /// # Errors
     ///
