@@ -153,48 +153,32 @@ where
     ) -> laravel::Result<Vec<Vec<Pivoted<N>>>> {
         let path = self.path()?;
         let mut lists: Vec<Vec<Pivoted<N>>> = vec![Vec::new(); parents.len()];
-        for (connection, indices) in framework::by_connection(parents) {
-            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
-            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
-            for (index, related) in indices.into_iter().zip(loaded) {
-                lists[index] = related;
+        // Inline, not a helper taking `&clauses`: a reference held across an `await` would make
+        // the future `Send` only for `Sync` clauses.
+        for (connection, positions) in framework::by_connection(parents) {
+            let entries = positions
+                .iter()
+                .map(|&index| path.entries::<P, T, K>(self.local, &parents[index]))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut seen = HashSet::new();
+            let keys: Vec<K> = entries
+                .iter()
+                .flatten()
+                .filter(|(key, _)| seen.insert(key.clone()))
+                .map(|(key, _)| key.clone())
+                .collect();
+            let mut related = HashMap::new();
+            for chunk in keys.chunks(CHUNK) {
+                let query = clauses(
+                    framework::related::<N>(connection)
+                        .filter(self.owner.expr().is_in(chunk.to_vec())),
+                );
+                for model in query.get().await? {
+                    related.insert(framework::value(self.owner, &model).clone(), model);
+                }
             }
-        }
-        Ok(lists)
-    }
-
-    /// Loads the related models of `parents`, all read from `connection`.
-    async fn load_group(
-        &self,
-        path: &ArrayPath,
-        parents: &[&P],
-        connection: Option<&str>,
-        clauses: impl Fn(Builder<N>) -> Builder<N>,
-    ) -> laravel::Result<Vec<Vec<Pivoted<N>>>> {
-        let entries = parents
-            .iter()
-            .map(|parent| path.entries::<P, T, K>(self.local, parent))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut seen = HashSet::new();
-        let keys: Vec<K> = entries
-            .iter()
-            .flatten()
-            .filter(|(key, _)| seen.insert(key.clone()))
-            .map(|(key, _)| key.clone())
-            .collect();
-        let mut related = HashMap::new();
-        for chunk in keys.chunks(CHUNK) {
-            let query = clauses(
-                framework::related::<N>(connection).filter(self.owner.expr().is_in(chunk.to_vec())),
-            );
-            for model in query.get().await? {
-                related.insert(framework::value(self.owner, &model).clone(), model);
-            }
-        }
-        Ok(entries
-            .into_iter()
-            .map(|entries| {
-                entries
+            for (index, entries) in positions.into_iter().zip(entries) {
+                lists[index] = entries
                     .into_iter()
                     .filter_map(|(key, element)| {
                         let model = related.get(&key)?.clone();
@@ -203,9 +187,10 @@ where
                             pivot: path.pivot(element),
                         })
                     })
-                    .collect()
-            })
-            .collect())
+                    .collect();
+            }
+        }
+        Ok(lists)
     }
 
     /// Returns the condition that a parent refers to at least one related row, as

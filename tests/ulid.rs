@@ -46,5 +46,38 @@ async fn ulid_keys_match_in_rust_and_lowercase_in_sql() -> laravel::Result<()> {
     let tags = [tag];
     assert_eq!(note_titles(&Tag::NOTES.load(&tags).await?[0]), ["fresh"]);
     assert_eq!(note_titles(&Tag::PINNED.load(&tags).await?[0]), ["fresh"]);
+
+    // The parents' `has` searches their JSON in SQL with the related rows' lowercase keys, so
+    // only the lowercase note matches, and the negation keeps the uppercase one.
+    for exists in [Note::TAGS.exists().await?, Note::TAG.exists().await?] {
+        let found = notes_where(exists.clone()).await?;
+        assert_eq!(note_titles(&found), ["fresh"]);
+        assert_eq!(note_titles(&notes_where(!exists).await?), ["legacy"]);
+    }
+
+    // The inverse `has` reads the notes' JSON in Rust and binds the tag's key, so the uppercase
+    // key of the legacy note alone finds the tag.
+    let legacy = || Note::title.eq("legacy");
+    for exists in [
+        Tag::NOTES.exists_where(legacy()).await?,
+        Tag::PINNED.exists_where(legacy()).await?,
+    ] {
+        let ids: Vec<_> = Tag::query()
+            .filter(exists)
+            .get()
+            .await?
+            .into_iter()
+            .map(|tag| tag.id)
+            .collect();
+        assert_eq!(ids, [tags[0].id]);
+    }
     Ok(())
+}
+
+async fn notes_where(condition: laravel::db::Condition) -> laravel::Result<Vec<Note>> {
+    Note::query()
+        .filter(condition)
+        .order_by(Note::id)
+        .get()
+        .await
 }

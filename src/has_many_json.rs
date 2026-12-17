@@ -133,55 +133,40 @@ where
     ) -> laravel::Result<Vec<Vec<N>>> {
         let path = self.path()?;
         let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
-        for (connection, indices) in framework::by_connection(parents) {
-            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
-            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
-            for (index, related) in indices.into_iter().zip(loaded) {
-                lists[index] = related;
+        // Inline, not a helper taking `&clauses`: a reference held across an `await` would make
+        // the future `Send` only for `Sync` clauses.
+        for (connection, group) in framework::by_connection(parents) {
+            let mut positions = HashMap::new();
+            let mut unique = Vec::new();
+            for index in group {
+                let key = framework::value(self.local, &parents[index]);
+                let (_, indices) = positions.entry(key).or_insert_with(|| {
+                    let batch = unique.len() / KEYS_PER_BATCH;
+                    unique.push(key);
+                    (batch, Vec::new())
+                });
+                indices.push(index);
             }
-        }
-        Ok(lists)
-    }
-
-    /// Loads the related models of `parents`, all read from `connection`.
-    async fn load_group(
-        &self,
-        path: &ArrayPath,
-        parents: &[&P],
-        connection: Option<&str>,
-        clauses: impl Fn(Builder<N>) -> Builder<N>,
-    ) -> laravel::Result<Vec<Vec<N>>> {
-        let mut positions = HashMap::new();
-        let mut unique = Vec::new();
-        for (index, parent) in parents.iter().enumerate() {
-            let key = framework::value(self.local, parent);
-            let (_, indices) = positions.entry(key).or_insert_with(|| {
-                let batch = unique.len() / KEYS_PER_BATCH;
-                unique.push(key);
-                (batch, Vec::new())
-            });
-            indices.push(index);
-        }
-        let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
-        for (batch, chunk) in unique.chunks(KEYS_PER_BATCH).enumerate() {
-            let checks = chunk
-                .iter()
-                .map(|key| self.holds(path, key))
-                .collect::<Result<Vec<_>, _>>()?;
-            for model in clauses(framework::related::<N>(connection).filter(any(checks)))
-                .get()
-                .await?
-            {
-                for key in path.keys::<N, T, K>(self.foreign, &model)? {
-                    // A row can match multiple batches. Only fill this batch's lists.
-                    let Some((owner, indices)) = positions.get(&key) else {
-                        continue;
-                    };
-                    if *owner != batch {
-                        continue;
-                    }
-                    for &index in indices {
-                        lists[index].push(model.clone());
+            for (batch, chunk) in unique.chunks(KEYS_PER_BATCH).enumerate() {
+                let checks = chunk
+                    .iter()
+                    .map(|key| self.holds(&path, key))
+                    .collect::<Result<Vec<_>, _>>()?;
+                for model in clauses(framework::related::<N>(connection).filter(any(checks)))
+                    .get()
+                    .await?
+                {
+                    for key in path.keys::<N, T, K>(self.foreign, &model)? {
+                        // A row can match multiple batches. Only fill this batch's lists.
+                        let Some((owner, indices)) = positions.get(&key) else {
+                            continue;
+                        };
+                        if *owner != batch {
+                            continue;
+                        }
+                        for &index in indices {
+                            lists[index].push(model.clone());
+                        }
                     }
                 }
             }

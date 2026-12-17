@@ -108,10 +108,11 @@ but start inside the column that the first argument names: `'options->roles[]->r
 | `HasManyJsonKey` | `hasMany(Post::class, 'meta->author_id')` | `HasManyJsonKey::new(User::id, Post::meta, "author_id")` |
 
 Each has `load(&parents)` / `load_with(&parents, clauses)`, which return one list per parent in
-the parents' order. As laravel-rust's own `load`, they query the related model on the connection
-each parent was read from (unless the related model names its own with `#[model(connection)]`),
-so a list may mix parents of several connections (`Option<N>` for `BelongsToJsonKey`) with one query per 1000 keys (500 for `HasManyJson` to stay below SQLite's expression depth limit), and
+the parents' order (`Option<N>` for `BelongsToJsonKey`) with one query per 1000 keys (500 for `HasManyJson` to stay below SQLite's expression depth limit), and
 `exists()` / `exists_where(condition)`, which return a `Condition` for the parent query.
+As laravel-rust's own `load`, the loaders query the related model on the connection each parent
+was read from (unless the related model names its own with `#[model(connection)]`), so a list may
+mix parents of several connections, with one set of queries per connection.
 `BelongsToJson` also has `load_pivot`, whose `Pivoted { model, pivot }` holds the members of the
 array's object other than the key.
 

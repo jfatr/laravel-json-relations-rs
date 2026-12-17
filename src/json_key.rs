@@ -154,48 +154,35 @@ where
     ) -> laravel::Result<Vec<Option<N>>> {
         let path = self.path()?;
         let mut lists: Vec<Option<N>> = vec![None; parents.len()];
-        for (connection, indices) in framework::by_connection(parents) {
-            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
-            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
-            for (index, related) in indices.into_iter().zip(loaded) {
-                lists[index] = related;
+        // Inline, not a helper taking `&clauses`: a reference held across an `await` would make
+        // the future `Send` only for `Sync` clauses.
+        for (connection, positions) in framework::by_connection(parents) {
+            let keys = positions
+                .iter()
+                .map(|&index| path.key::<P, T, K>(self.foreign, &parents[index]))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut seen = HashSet::new();
+            let unique: Vec<K> = keys
+                .iter()
+                .flatten()
+                .filter(|key| seen.insert(*key))
+                .cloned()
+                .collect();
+            let mut related = HashMap::new();
+            for chunk in unique.chunks(CHUNK) {
+                let query = clauses(
+                    framework::related::<N>(connection)
+                        .filter(self.owner.expr().is_in(chunk.to_vec())),
+                );
+                for model in query.get().await? {
+                    related.insert(framework::value(self.owner, &model).clone(), model);
+                }
+            }
+            for (index, key) in positions.into_iter().zip(keys) {
+                lists[index] = key.and_then(|key| related.get(&key).cloned());
             }
         }
         Ok(lists)
-    }
-
-    /// Loads the related models of `parents`, all read from `connection`.
-    async fn load_group(
-        &self,
-        path: &KeyPath,
-        parents: &[&P],
-        connection: Option<&str>,
-        clauses: impl Fn(Builder<N>) -> Builder<N>,
-    ) -> laravel::Result<Vec<Option<N>>> {
-        let keys = parents
-            .iter()
-            .map(|parent| path.key::<P, T, K>(self.foreign, parent))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut seen = HashSet::new();
-        let unique: Vec<K> = keys
-            .iter()
-            .flatten()
-            .filter(|key| seen.insert(*key))
-            .cloned()
-            .collect();
-        let mut related = HashMap::new();
-        for chunk in unique.chunks(CHUNK) {
-            let query = clauses(
-                framework::related::<N>(connection).filter(self.owner.expr().is_in(chunk.to_vec())),
-            );
-            for model in query.get().await? {
-                related.insert(framework::value(self.owner, &model).clone(), model);
-            }
-        }
-        Ok(keys
-            .into_iter()
-            .map(|key| key.and_then(|key| related.get(&key).cloned()))
-            .collect())
     }
 
     /// Returns the condition that a parent refers to a related row, as `Post::has('author')`.
@@ -284,44 +271,29 @@ where
     ) -> laravel::Result<Vec<Vec<N>>> {
         let path = self.path()?;
         let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
-        for (connection, indices) in framework::by_connection(parents) {
-            let group: Vec<&P> = indices.iter().map(|&index| &parents[index]).collect();
-            let loaded = self.load_group(&path, &group, connection, &clauses).await?;
-            for (index, related) in indices.into_iter().zip(loaded) {
-                lists[index] = related;
+        // Inline, not a helper taking `&clauses`: a reference held across an `await` would make
+        // the future `Send` only for `Sync` clauses.
+        for (connection, group) in framework::by_connection(parents) {
+            let mut positions: HashMap<K, Vec<usize>> = HashMap::new();
+            for index in group {
+                positions
+                    .entry(framework::value(self.local, &parents[index]).clone())
+                    .or_default()
+                    .push(index);
             }
-        }
-        Ok(lists)
-    }
-
-    /// Loads the related models of `parents`, all read from `connection`.
-    async fn load_group(
-        &self,
-        path: &KeyPath,
-        parents: &[&P],
-        connection: Option<&str>,
-        clauses: impl Fn(Builder<N>) -> Builder<N>,
-    ) -> laravel::Result<Vec<Vec<N>>> {
-        let mut positions: HashMap<K, Vec<usize>> = HashMap::new();
-        for (index, parent) in parents.iter().enumerate() {
-            positions
-                .entry(framework::value(self.local, parent).clone())
-                .or_default()
-                .push(index);
-        }
-        let keys: Vec<K> = positions.keys().cloned().collect();
-        let mut lists: Vec<Vec<N>> = vec![Vec::new(); parents.len()];
-        for chunk in keys.chunks(CHUNK) {
-            let query = clauses(
-                framework::related::<N>(connection)
-                    .filter(path.expr(self.foreign).is_in(chunk.to_vec())),
-            );
-            for model in query.get().await? {
-                let Some(key) = path.key::<N, T, K>(self.foreign, &model)? else {
-                    continue;
-                };
-                for &index in positions.get(&key).into_iter().flatten() {
-                    lists[index].push(model.clone());
+            let keys: Vec<K> = positions.keys().cloned().collect();
+            for chunk in keys.chunks(CHUNK) {
+                let query = clauses(
+                    framework::related::<N>(connection)
+                        .filter(path.expr(self.foreign).is_in(chunk.to_vec())),
+                );
+                for model in query.get().await? {
+                    let Some(key) = path.key::<N, T, K>(self.foreign, &model)? else {
+                        continue;
+                    };
+                    for &index in positions.get(&key).into_iter().flatten() {
+                        lists[index].push(model.clone());
+                    }
                 }
             }
         }
