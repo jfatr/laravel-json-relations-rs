@@ -1,6 +1,6 @@
 [package]
 name = "laravel-json-relations"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -14,8 +14,8 @@ categories = ["database"]
 name = "laravel_json_relations"
 
 [dependencies]
-# Caret requirement on purpose: an exact pin (`=0.4.x`) can't be combined with apps on newer patches.
-laravel = { package = "laravel-rust", version = "0.4", default-features = false, features = ["database"] }
+# Caret requirement on purpose: an exact pin (`=0.5.x`) can't be combined with apps on newer patches.
+laravel = { package = "laravel-rust", version = "0.5", default-features = false, features = ["database"] }
 serde = "1"
 serde_json = "1"
 
@@ -28,9 +28,10 @@ postgres = ["laravel/database-postgres"]
 mysql = ["laravel/database-mysql"]
 
 [dev-dependencies]
-laravel = { package = "laravel-rust", version = "0.4", default-features = false, features = ["database-sqlite"] }
+# `ai` for its embeddings fake: tests/searches_by_text.rs embeds its texts without a provider.
+laravel = { package = "laravel-rust", version = "0.5", default-features = false, features = ["ai", "database-sqlite"] }
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }
 
 [lints.rust]
 unsafe_code = "forbid"

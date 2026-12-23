@@ -14,29 +14,7 @@ use serde_json::json;
 async fn seed_other() -> laravel::Result<()> {
     db::using_connection("other", async {
         let connection = db::default_connection()?;
-        connection
-            .schema()
-            .create("users", |table| {
-                table.id();
-                table.string("name");
-                table.json("options").nullable();
-            })
-            .await?;
-        connection
-            .schema()
-            .create("roles", |table| {
-                table.id();
-                table.string("name");
-            })
-            .await?;
-        connection
-            .schema()
-            .create("posts", |table| {
-                table.id();
-                table.string("title");
-                table.json("meta").nullable();
-            })
-            .await?;
+        create_tables(&connection).await?;
         create!(Role {
             id: 2,
             name: "staff"

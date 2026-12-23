@@ -1,6 +1,6 @@
 //! The only module that uses laravel-rust's `#[doc(hidden)]` items (AGENTS.md, rule 8).
 //!
-//! laravel-rust 0.4 has no public, generic way to do any of these things for an `M: Model`:
+//! laravel-rust 0.5 has no public, generic way to do any of these things for an `M: Model`:
 //! `#[model]` generates `query()` as an inherent method, not a trait method; a `Column`'s value
 //! is read with `Column::get`; and the connection a model was read from is the hidden field that
 //! `Model::__connection` returns. They are what the framework's own relations use.

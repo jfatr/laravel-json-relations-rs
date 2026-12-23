@@ -4,6 +4,7 @@ use laravel::config::database::ConnectionConfig;
 use laravel::db::Json;
 use laravel::model::{create, model};
 use laravel::str::Ulid;
+use laravel::time::Timestamp;
 use laravel::{Application, db};
 use laravel_json_relations::{BelongsToJson, BelongsToJsonKey, HasManyJson, HasManyJsonKey};
 use serde_json::{Value, json};
@@ -44,6 +45,15 @@ pub struct Note {
     pub id: i64,
     pub title: String,
     pub meta: Option<Json<Value>>,
+}
+
+/// A user with timestamps, to follow `updated_at` through writes to its JSON.
+#[model]
+pub struct Member {
+    pub id: i64,
+    pub options: Json<Value>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 type Options = Option<Json<Value>>;
@@ -121,6 +131,23 @@ pub fn on(connection: &str, url: &str) -> Application {
         .refresh_database()
         .seed(seed)
         .create()
+}
+
+/// Creates the `users`, `roles` and `posts` tables on a connection without the migrations.
+pub async fn create_tables(connection: &db::Connection) -> laravel::Result<()> {
+    for (name, json) in [("users", "options"), ("roles", ""), ("posts", "meta")] {
+        connection
+            .schema()
+            .create(name, |table| {
+                table.id();
+                table.string(if name == "posts" { "title" } else { "name" });
+                if !json.is_empty() {
+                    table.json(json).nullable();
+                }
+            })
+            .await?;
+    }
+    Ok(())
 }
 
 /// The driver of the default connection.
