@@ -1,19 +1,19 @@
 # laravel-json-relations
 
 What [`staudenmeir/eloquent-json-relations`](https://github.com/staudenmeir/eloquent-json-relations)
-does that [Laravel for Rust](https://docs.rs/laravel-rust) (`laravel-rust` 0.4) and serde don't:
+does that [Laravel for Rust](https://docs.rs/laravel-rust) (`laravel-rust` 0.5) and serde don't:
 **loading the JSON relations of many models at once, and `has`/`whereHas` filters by them.**
 Everything else in the PHP package is native already. This crate covers only what's missing.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.4", features = ["database-sqlite"] }
-laravel-json-relations = "0.4"
+laravel = { package = "laravel-rust", version = "0.5", features = ["database-sqlite"] }
+laravel-json-relations = "0.5"
 ```
 
-Applications still on `laravel-rust` 0.3 use `laravel-json-relations = "0.3"` (0.3.1 on
-crates.io): each version of this crate follows one minor version of laravel-rust, so an
-application never builds two of them.
+Applications still on `laravel-rust` 0.4 use `laravel-json-relations = "0.4"`, and those on 0.3 use
+`"0.3"`: each version of this crate follows one minor version of laravel-rust, so an application
+never builds two of them.
 
 The application's own `laravel` dependency picks the database driver; this crate's `sqlite`,
 `postgres` and `mysql` features only matter when it is built alone.
@@ -93,6 +93,9 @@ async fn native(role: &Role) -> laravel::Result<()> {
     Ok(())
 }
 ```
+
+`update!` moves the model's `updated_at`, if it has one. To keep it, pass it with the JSON:
+`update!(user { options, updated_at: imported_at })`.
 
 ## What this crate adds
 
@@ -207,6 +210,16 @@ A malformed path, JSON of the wrong shape, or an element that isn't a key is a t
   parents on another connection, call it inside `laravel::db::using_connection(name, ..)`.
 - **Databases.** SQLite, PostgreSQL and MySQL/MariaDB; laravel-rust has no SQL Server driver.
 
+## With laravel-rust 0.5
+
+- **Lost connections.** laravel-rust runs a query once more when its connection drops, except in a
+  transaction. This crate's queries only read, so running twice is harmless. The native writes
+  above set the whole JSON column, so a repeated `attach` adds the key once; like any such write, it
+  replaces what another process wrote to the column in the meantime.
+- **Vector searches by text.** With laravel-rust's `ai` feature, a text given to `similar_to` or
+  `cosine_distance` works in the clauses of `load_with` and `load_pivot_with` and in the condition
+  of `exists_where`. Each query that runs with it embeds it, and laravel-rust caches the embedding.
+
 ## Upgrading from 0.3
 
 laravel-rust 0.4's `laravel::str::Ulid` binds, serializes and stores lowercase values, and
@@ -231,7 +244,8 @@ scripts/check
 It runs `cargo fmt --check`, clippy with `-D warnings` (pedantic), the unit and integration tests
 (in-memory SQLite, `tests/`, including `tests/native.rs` for the native equivalents above),
 doctests (this README included), and `cargo doc` with `-D warnings`. The same integration tests run on
-PostgreSQL or MySQL when a server URL is set, with the driver's feature:
+PostgreSQL or MySQL when a server URL is set, with the driver's feature. On PostgreSQL they need the
+pgvector extension, for the vector searches:
 
 ```bash
 POSTGRES_URL=postgres://postgres:postgres@localhost/json_relations cargo test --features postgres
@@ -239,7 +253,9 @@ MYSQL_URL=mysql://root:root@localhost/json_relations cargo test --features mysql
 ```
 
 Each test borrows a numbered copy of the URL's database (`json_relations_1`, `json_relations_2`, …)
-and drops and rebuilds its tables, so name a database whose copies hold nothing to keep.
+and drops and rebuilds its tables, and `tests/lost_connection.rs` drops and rebuilds
+`json_relations_lost_reads`, `json_relations_lost_transaction` and `json_relations_lost_attach`, so
+name a database whose copies hold nothing to keep.
 
 See [AGENTS.md](AGENTS.md).
 

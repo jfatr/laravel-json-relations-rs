@@ -21,7 +21,7 @@ of the framework itself. Review every change against these rules.
 
 ## laravel-rust
 
-7. Depend on `laravel-rust` with a caret requirement (`version = "0.4"`), never an exact pin (`=0.4.x`): an
+7. Depend on `laravel-rust` with a caret requirement (`version = "0.5"`), never an exact pin (`=0.5.x`): an
    exact pin cannot be combined with applications on a newer patch.
 8. Use the framework's public facade (`laravel::…`). A `#[doc(hidden)]` item (`__name`, `Column::get`) is
    allowed only when no public API does the same thing generically, and only in `src/framework.rs`, with a
@@ -54,7 +54,9 @@ of the framework itself. Review every change against these rules.
 16. A bug fix comes with a regression test. Integration tests run a real laravel-rust application on in-memory
     SQLite (`tests/common`, migrations in `tests/migrations`); the same tests run on PostgreSQL or MySQL when
     `POSTGRES_URL` or `MYSQL_URL` is set (`common::app`, with the driver's feature; each test drops and
-    rebuilds a numbered copy of the URL's database, so point it at a throwaway one).
+    rebuilds a numbered copy of the URL's database, so point it at a throwaway one). PostgreSQL needs the
+    pgvector extension. `tests/lost_connection.rs` and `tests/searches_by_text.rs` check nothing without
+    a server: the first needs either one, the second PostgreSQL.
     Path parsing has unit tests in `src/path.rs`.
 17. A change to the public API updates the README example (compiled as a doctest through `ReadmeDoctests`)
     and the comparison table with the PHP package.
