@@ -1,15 +1,17 @@
 # laravel-json-relations
 
 What [`staudenmeir/eloquent-json-relations`](https://github.com/staudenmeir/eloquent-json-relations)
-does that [Laravel for Rust](https://docs.rs/laravel-rust) (`laravel-rust` 0.5) and serde don't:
+does that [Laravel for Rust](https://docs.rs/laravel-rust) (`laravel-rust` 0.7) and serde don't:
 **loading the JSON relations of many models at once, and `has`/`whereHas` filters by them.**
 Everything else in the PHP package is native already. This crate covers only what's missing.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.5", features = ["database-sqlite"] }
-laravel-json-relations = "0.5"
+laravel = { package = "laravel-rust", version = "0.7", features = ["database-sqlite"] }
+laravel-json-relations = "0.6"
 ```
+
+For Laravel Rust 0.5 applications, keep `laravel-json-relations` on the 0.5.x series.
 
 Applications still on `laravel-rust` 0.4 use `laravel-json-relations = "0.4"`, and those on 0.3 use
 `"0.3"`: each version of this crate follows one minor version of laravel-rust, so an application

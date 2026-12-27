@@ -21,7 +21,7 @@ of the framework itself. Review every change against these rules.
 
 ## laravel-rust
 
-7. Depend on `laravel-rust` with a caret requirement (`version = "0.5"`), never an exact pin (`=0.5.x`): an
+7. Depend on `laravel-rust` with a caret requirement (`version = "0.7"`), never an exact pin (`=0.7.x`): an
    exact pin cannot be combined with applications on a newer patch.
 8. Use the framework's public facade (`laravel::…`). A `#[doc(hidden)]` item (`__name`, `Column::get`) is
    allowed only when no public API does the same thing generically, and only in `src/framework.rs`, with a
